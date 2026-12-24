@@ -1,0 +1,8 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}{{ sky.name }}{% endblock %}
+{% block body_class %}campus-page{% endblock %}
+{% block content %}
+<main class="table-sky" id="tableSky"><header><h1>{{ sky.name }}</h1><p id="skyLine" role="status"></p></header><div id="figure"></div><p class="sky-clock num" id="skyClock" role="timer"></p><div class="sky-go" id="skyGo"></div></main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"skyState" }}<script src="{% static 'js/sky.js' %}"></script>{% endblock %}

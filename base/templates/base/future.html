@@ -1,0 +1,11 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Future You{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Future You</h1><p>Every night, your twin sits your exam knowing only what you’ll still remember.</p></div></div>
+  {% if plans %}<div class="chips" style="margin-bottom:22px">{% for p in plans %}<a class="chip {% if p == chosen %}active{% endif %}" href="?exam={{ p.id }}">{{ p.subject }}, {{ p.exam_on|date:'j M' }}</a>{% endfor %}<a class="chip {% if not chosen %}active{% endif %}" href="?exam=all">Everything</a></div>{% endif %}
+  <div id="future"></div>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"futureData" }}<script src="{% static 'js/future.js' %}"></script>{% endblock %}

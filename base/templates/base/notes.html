@@ -1,0 +1,16 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Vanishing Notes{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Vanishing Notes</h1><p>Photograph a page. A few words disappear every day, until it’s all in your head.</p></div><button class="btn btn--main" id="add">{% include 'i.html' with n='image' %}Photograph a page</button></div>
+  <input type="file" id="photo" accept="image/*" hidden>
+  <section class="pages">{% for x in notes %}<a class="page-card" href="{% url 'note' x.n.id %}"><span class="page-thumb"><img src="{% url 'note-photo' x.n.id %}" alt="" loading="lazy" style="--gone:{{ x.share }}%"></span><b>{{ x.n.title }}</b><small>{{ x.known }} of {{ x.total }} words by heart</small><strong>{% if x.left %}{{ x.left }} gap{{ x.left|pluralize }} to fill{% elif x.days %}Done for today{% else %}Exam day{% endif %}</strong></a>{% empty %}<div class="empty"><h3>No pages yet</h3><p>Printed text is found for you. For handwriting, drag over the words you want to hide.</p></div>{% endfor %}</section>
+</main>
+<dialog class="sheet" id="maker" aria-labelledby="makerTitle"><div class="sheet-head"><h2 id="makerTitle">Choose what vanishes</h2><button class="icon-btn" data-close aria-label="Close">{% include 'i.html' with n='x' %}</button></div>
+  <div class="sheet-body"><p id="makerLine" role="status" class="muted"></p><div class="maker-tools"><button type="button" class="chip active" id="toolTap" aria-pressed="true">Tap words to edit</button><button type="button" class="chip" id="toolDraw" aria-pressed="false">Drag to add a word</button><button type="button" class="chip" id="wipe">Clear all</button></div>
+    <div class="paper maker" id="paper"><img id="shot" alt="Your page"><div class="paper-words" id="boxes"></div></div>
+    <form id="makerForm"><div class="field"><label for="nTitle">Name</label><input id="nTitle" name="title" maxlength="80" required placeholder="Thermodynamics, page 1" autocomplete="off"></div><div class="field"><label for="nSubject">Subject</label><input id="nSubject" name="subject" maxlength="100" placeholder="Physics" autocomplete="off"></div><div class="field"><label for="nExam">All gone by</label><input id="nExam" name="exam" type="date" required value="{{ soon|date:'Y-m-d' }}" min="{{ tomorrow|date:'Y-m-d' }}" max="{{ latest|date:'Y-m-d' }}"></div><button class="btn btn--main" id="save" style="width:100%;justify-content:center">Start vanishing</button></form></div></dialog>
+<dialog class="sheet" id="wordEdit" aria-labelledby="wordLabel"><form class="sheet-body" id="wordForm"><div class="field"><label for="wordText" id="wordLabel">What does it say?</label><input id="wordText" maxlength="60" autocomplete="off" autocapitalize="off"></div><div class="row wrap"><button class="btn btn--main">Keep it</button><button type="button" class="btn btn--quiet" id="wordDrop">Don’t hide this</button></div></form></dialog>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/notes.js' %}"></script>{% endblock %}

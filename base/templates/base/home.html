@@ -60,6 +60,14 @@
     <a href="{% url 'radio' %}" style="--t:#a8402c"><span data-art="radio"></span><b>Study Radio</b><small>One DJ, same beat</small></a>
     <a href="{% url 'capsules' %}" style="--t:#7a3a9a"><span data-art="capsule"></span><b>Time capsules</b><small>Messages for later</small></a>
   </section>
+  <section class="lab-row reveal" aria-labelledby="labHead"><h2 id="labHead">The memory lab</h2><div class="lab-grid">
+    <a href="{% url 'future' %}"><span data-lab="future"></span><b>Future You</b><small>Your exam score, before the exam</small></a>
+    <a href="{% url 'notes' %}"><span data-lab="notes"></span><b>Vanishing Notes</b><small>Pages that fade into your head</small></a>
+    <a href="{% url 'galaxy' %}"><span data-lab="galaxy"></span><b>Galaxy</b><small>Fly through all you know</small></a>
+    <a href="{% url 'echo' %}"><span data-lab="echo"></span><b>Sleep Echo</b><small>Quiet reminders at night</small></a>
+    <a href="{% url 'skies' %}"><span data-lab="sky"></span><b>Constellation</b><small>Phones down, stars out</small></a>
+    <a href="{% url 'mirror' %}"><span data-lab="mirror"></span><b>Focus Mirror</b><small>Buddy sees you drift off</small></a>
+  </div></section>
   {% else %}
   <section class="reveal" style="margin-bottom:56px">
     <div class="page-head"><div><h2>Pick where you study</h2><p>Eight places, each with its own weather. The whole site changes with you.</p></div></div>

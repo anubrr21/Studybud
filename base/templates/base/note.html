@@ -1,0 +1,12 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}{{ note.title }}{% endblock %}
+{% block content %}
+<main class="container note-page">
+  <div class="page-head"><div><h1>{{ note.title }}</h1><p id="noteLine" role="status"></p></div><div class="row"><button class="btn btn--main" id="fill">Fill the gaps</button></div></div>
+  <div class="paper" id="paper"><img src="{% url 'note-photo' note.id %}" alt="Your page, with some words missing"><div class="paper-words" id="words"></div></div>
+  <div class="row wrap" style="margin-top:20px"><button class="btn btn--quiet btn--small" id="peek">Hold to peek</button><form method="post" action="{% url 'note-remove' note.id %}" onsubmit="return confirm('Delete this page and its photo? You can’t get it back.')">{% csrf_token %}<button class="btn btn--quiet btn--small">Delete this page</button></form></div>
+</main>
+<form class="gap-bar" id="gapBar" hidden><label for="gapText" id="gapLabel">What was here?</label><div class="row"><input class="input" id="gapText" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60"><button class="btn btn--main">Check</button><button type="button" class="btn btn--quiet" id="gapSkip">I forgot</button></div></form>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"noteData" }}<script src="{% static 'js/note.js' %}"></script>{% endblock %}

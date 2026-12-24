@@ -1,0 +1,15 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Knowledge Galaxy{% endblock %}
+{% block body_class %}campus-page{% endblock %}
+{% block content %}
+<main class="cosmos" id="cosmos">
+  <canvas id="space" tabindex="0" role="application" aria-label="Your galaxy. Drag to turn, scroll or pinch to fly, or pick a place from the list."></canvas>
+  <header><h1>Your galaxy</h1><p id="spaceLine" role="status"></p></header>
+  <nav class="places-list" id="placesList" aria-label="Places in your galaxy"></nav>
+  <div class="time-bar"><label for="ahead">If you stop studying, in <b id="aheadText">0 days</b></label><input id="ahead" type="range" min="0" max="60" value="0"></div>
+  <label class="switch cosmos-share">Let friends see my subjects <input type="checkbox" id="share" {% if shared %}checked{% endif %}></label>
+  <aside class="star-card" id="starCard" hidden></aside>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"skyData" }}<script src="{% static 'js/galaxy.js' %}"></script>{% endblock %}

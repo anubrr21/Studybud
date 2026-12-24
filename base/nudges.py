@@ -6,7 +6,7 @@ from asgiref.sync import async_to_sync
 from django.db.models import Q
 from django.utils import timezone
 
-from . import presence, push, study, world
+from . import mind, presence, push, study, world
 from .models import CardReview, Flashcard, Nudge, StudyPlan, User
 
 log = logging.getLogger(__name__)
@@ -47,6 +47,10 @@ BACK = {
     14: ('We kept your spot, {name}', 'Your notes, cards and rooms are right where you left them.'),
 }
 CAPSULE = [('A time capsule opens today 💌', 'It’s been waiting for today. Come and see what’s inside.')]
+TWIN = [
+    ('Your twin sat {subject} last night 🔮', 'It got about {score}%. {minutes} minutes on the right cards takes that to {after}%.'),
+    ('{subject}: {score}% and counting', 'That’s how your exam would go today. See what your twin got wrong.'),
+]
 BOSS = [
     ('{boss} is healing 😈', 'Nobody touched it yesterday. A few focus minutes will wipe that smile off.'),
     ('{boss} thinks you gave up', 'It got {heal}% stronger overnight. {days} left to put it down.'),
@@ -121,6 +125,12 @@ def habits(user, now):
     if user.capsules.filter(lock='date', open_on=today, opened=None).exists():
         add('capsule', 'play', 17, 0, pick(CAPSULE, 0), '/capsules/')
 
+    exam = user.exam_plans.filter(exam_on__gt=today, exam_on__lte=today + timedelta(days=14)).first()
+    if exam:
+        t = mind.twin(user, exam)
+        if not t['empty'] and t['model']['enough'] and t['best']:
+            add('twin', 'habits', 8, 15, pick(TWIN, seed, subject=exam.subject, score=t['score'], after=t['after'], minutes=t['minutes']), f'/future/?exam={exam.id}')
+
     for boss in world.settled(user):
         if boss.state == 'alive' and not did and boss.hp < boss.hp_max and not boss.hits.filter(day__gte=today - timedelta(days=1)).exists():
             left = (boss.exam_on - today).days
@@ -194,7 +204,7 @@ def refresh(user_id, force=True):
 
 def everyone(seconds=240):
     stop = timezone.now() + timedelta(seconds=seconds)
-    Nudge.objects.filter(send_at__lt=timezone.now() - timedelta(days=30), key__regex='^(plan|focus|friend|streak|boss|capsule|week|goal|back|first|cards):').delete()
+    Nudge.objects.filter(send_at__lt=timezone.now() - timedelta(days=30), key__regex='^(plan|focus|friend|streak|boss|capsule|twin|week|goal|back|first|cards):').delete()
     done = 0
     for uid in list(User.objects.filter(push_on=True).filter(
             Q(nudged_on=None) | Q(nudged_on__lt=timezone.localdate())).order_by('nudged_on').values_list('id', flat=True)):

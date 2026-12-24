@@ -1,0 +1,23 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Sleep Echo{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Sleep Echo</h1><p>Every card gets its own little sound. While you sleep, half of them play again, very quietly.</p></div></div>
+  <div class="two">
+    <section class="night-card" id="stage">
+      {% if not night %}<h2>Tonight</h2>{% if decks %}<p>Pick a deck. You’ll go through up to 16 cards in bed, each with its own sound.</p>
+        <form method="post" action="{% url 'echo-new' %}">{% csrf_token %}<div class="field"><label for="eDeck">Deck</label><select id="eDeck" name="deck">{% for k in decks %}<option value="{{ k.id }}">{{ k.title }} ({{ k.n }})</option>{% endfor %}</select></div><button class="btn btn--main">Get ready for bed</button></form>
+        {% else %}<p>You need a deck with at least six cards.</p><a class="btn btn--main" href="{% url 'decks' %}">Make a deck</a>{% endif %}
+      {% else %}<div id="nightSteps"></div>{% endif %}
+    </section>
+    <section class="panel"><h2>Does it work for you?</h2>
+      {% if stats.nights %}<div class="versus"><div><b class="num">{{ stats.on_rate }}%</b><span class="meter"><i style="--v:{{ stats.on_rate }}"></i></span><small>recalled with echoes ({{ stats.on }} cards)</small></div><div><b class="num">{{ stats.off_rate }}%</b><span class="meter"><i class="plain" style="--v:{{ stats.off_rate }}"></i></span><small>recalled without ({{ stats.off }} cards)</small></div></div>
+        <p>{% if stats.verdict == 'wait' %}Too early to say. After about five full nights there’s enough to tell a real difference from luck.{% elif stats.verdict == 'helps' %}The difference is bigger than luck alone would explain. It seems to help you.{% elif stats.verdict == 'hurts' %}You remember less with the echoes. It’s probably not for you.{% else %}No real difference so far. It may simply not do much for you.{% endif %}</p>
+      {% else %}<p>Half your cards echo and half stay silent, chosen at random. You won’t know which until morning, so it’s a fair test.</p>{% endif %}
+      <p class="muted small" style="margin-top:16px">Sleep studies have found small gains from this, not miracles. Good sleep matters far more, so if it wakes you up, stop using it.</p></section>
+  </div>
+</main>
+<div class="nightfall" id="nightfall" hidden><div class="night-in" id="nightIn"><b class="num" id="nightClock"></b><p id="nightLine"></p></div><button class="btn btn--quiet" id="wakeUp">I’m awake</button></div>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"echoData" }}<script src="{% static 'js/echo.js' %}"></script>{% endblock %}

@@ -496,6 +496,7 @@ class Buddy(models.Model):
     hidden = models.BooleanField(default=False)
     house = models.PositiveSmallIntegerField(null=True, blank=True)
     target = models.PositiveSmallIntegerField(default=0)
+    galaxy = models.BooleanField(default=False)
 
 
 class Boss(models.Model):
@@ -660,3 +661,59 @@ class RadioShow(models.Model):
     station = models.CharField(max_length=10)
     mix = models.JSONField(default=dict)
     updated = models.DateTimeField(auto_now=True)
+
+
+class VanishingNote(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='vanishing')
+    title = models.CharField(max_length=80)
+    subject = models.CharField(max_length=100, blank=True)
+    exam_on = models.DateField()
+    photo = models.FileField(upload_to='pages/')
+    kind = models.CharField(max_length=20)
+    words = models.JSONField(default=list)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['exam_on', 'id']
+
+
+class EchoNight(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='echoes')
+    deck = models.ForeignKey(FlashDeck, on_delete=models.CASCADE, related_name='echoes')
+    cards = models.JSONField(default=list)
+    results = models.JSONField(default=dict)
+    state = models.CharField(max_length=5, default='bed')
+    plays = models.PositiveIntegerField(default=0)
+    minutes = models.PositiveIntegerField(default=0)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']
+
+
+class Sky(models.Model):
+    host = models.ForeignKey(User, on_delete=models.CASCADE, related_name='skies_hosted')
+    code = models.CharField(max_length=5, unique=True)
+    name = models.CharField(max_length=60)
+    minutes = models.PositiveSmallIntegerField(default=25)
+    state = models.CharField(max_length=7, default='waiting')
+    starts = models.BigIntegerField(default=0)
+    ends = models.BigIntegerField(default=0)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']
+
+
+class SkyStar(models.Model):
+    sky = models.ForeignKey(Sky, on_delete=models.CASCADE, related_name='stars')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sky_stars')
+    down = models.BooleanField(default=False)
+    since = models.BigIntegerField(default=0)
+    seen = models.BigIntegerField(default=0)
+    lit = models.BigIntegerField(default=0)
+    lifts = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ['id']
+        constraints = [models.UniqueConstraint(fields=['sky', 'user'], name='one_star_each')]

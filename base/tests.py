@@ -1,5 +1,6 @@
 import json
 import os
+import random
 from datetime import datetime, timedelta
 import uuid
 from unittest import mock
@@ -8,15 +9,17 @@ import requests
 from asgiref.sync import async_to_sync
 from channels.testing import WebsocketCommunicator
 from django.contrib.staticfiles import finders
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 import tempfile
 
-from base import messaging, nudges, play, push, study, world
-from base.models import (Boss, Buddy, Capsule, Chat, ChatMessage, ChatParticipant, Device, Duel, ExamPlan, FlashDeck, Flashcard, Heist, HeistCrew,
-                         Message, Nudge, RadioShow, Room, StudyPlan, StudySession, Take, Topic, Trip, User, WarPoint)
+from base import messaging, mind, nudges, play, push, study, world
+from base.models import (Boss, Buddy, Capsule, CardReview, Chat, ChatMessage, ChatParticipant, Device, Duel, EchoNight, ExamPlan, FlashDeck, Flashcard,
+                         Heist, HeistCrew, Message, Nudge, RadioShow, Room, Sky, SkyStar, StudyPlan, StudySession, Take, Topic, Trip, User,
+                         VanishingNote, WarPoint)
 
 
 def make_user(name):
@@ -1007,3 +1010,213 @@ class PlayTests(Base):
             Room.objects.update(focus_ends=None)
             self.assertEqual(self.client.post(url, {'audio': self.voice()}).status_code, 200)
             self.assertEqual(self.client.post(url, {'audio': self.voice()}).status_code, 429)
+
+
+class MindTests(Base):
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.out_user = make_user('zoya')
+        self.pal, self.out = self.client_class(), self.client_class()
+        self.client.force_login(self.me)
+        self.pal.force_login(self.friend)
+        self.out.force_login(self.out_user)
+        self.me.following.add(self.friend)
+        self.files = tempfile.TemporaryDirectory()
+        self.addCleanup(self.files.cleanup)
+        holder = override_settings(MEDIA_ROOT=self.files.name)
+        holder.enable()
+        self.addCleanup(holder.disable)
+
+    def deck(self, user, n=10, subject='Physics'):
+        deck = FlashDeck.objects.create(user=user, title=subject, subject=subject)
+        return deck, [Flashcard.objects.create(deck=deck, front=f'{subject} {i}?', back=str(i)) for i in range(n)]
+
+    def review(self, user, card, days, grade=2):
+        r = CardReview.objects.create(user=user, card=card, grade=grade)
+        CardReview.objects.filter(id=r.id).update(created=timezone.now() - timedelta(days=days))
+
+    def note(self, words=30, days=10):
+        raw = [{'t': f'word{i}', 'b': [.1, i / 40, .2, .02], 'c': '#ffffff'} for i in range(words)]
+        return self.client.post('/vanishing/new/', {'title': 'Heat', 'subject': 'Physics', 'exam': timezone.localdate() + timedelta(days=days),
+                                'words': json.dumps(raw), 'photo': SimpleUploadedFile('p.jpg', b'jpeg-bytes', 'image/jpeg')})
+
+    def test_pages_open(self):
+        for page in ('future', 'galaxy', 'vanishing', 'echo', 'constellation', 'mirror'):
+            self.assertEqual(self.client.get(f'/{page}/').status_code, 200)
+            self.assertEqual(self.client_class().get(f'/{page}/').status_code, 302)
+
+    def test_learns_how_fast_someone_forgets(self):
+        rng = random.Random(4)
+
+        def person(k):
+            logs, truth = {}, []
+            for card in range(70):
+                at, s, log = rng.random() * 5, None, []
+                for gap in (0, 1, 3, 7, 14):
+                    at += gap
+                    grade = 2 if not s or rng.random() < mind.recall(gap, s) else 0
+                    s = mind.step(s, gap, grade, k, 2.4)
+                    log.append((at, grade))
+                logs[card] = log
+                truth.append(mind.recall(10, s))
+            m = mind.learn(logs)
+            guess = [mind.recall(10, mind.strength_of(log, m['k'], m['g'])[0]) for log in logs.values()]
+            self.assertTrue(m['enough'])
+            self.assertLess(abs(sum(guess) - sum(truth)) / 70, .06)
+            return sum(guess) / 70
+        self.assertLess(person(.45) + .05, person(2))
+
+    def test_twin(self):
+        self.assertTrue(mind.twin(self.me)['empty'])
+        deck, cards = self.deck(self.me, 12)
+        self.deck(self.me, 5, 'History')
+        for c in cards[:8]:
+            self.review(self.me, c, 6)
+        self.review(self.friend, cards[9], 1)
+        plan = ExamPlan.objects.create(user=self.me, subject='physics', exam_on=timezone.localdate() + timedelta(days=5))
+        t = mind.twin(self.me, plan)
+        self.assertEqual((t['cards'], t['days'], len(t['stop']), len(t['keep'])), (12, 5, 6, 6))
+        self.assertGreater(t['after'], t['score'])
+        self.assertGreater(t['keep'][-1], t['stop'][-1])
+        self.assertTrue(t['low'] <= t['score'] <= t['high'])
+        self.assertEqual(t['paper'], mind.twin(self.me, plan)['paper'])
+        self.assertFalse(t['model']['enough'])
+        other = ExamPlan.objects.create(user=self.friend, subject='Secret', exam_on=timezone.localdate() + timedelta(days=5))
+        self.assertNotContains(self.client.get(f'/future/?exam={other.id}'), 'Secret')
+
+    def test_twin_nudge_waits_until_it_knows_you(self):
+        User.objects.filter(id=self.me.id).update(push_on=True)
+        self.me.refresh_from_db()
+        deck, cards = self.deck(self.me, 12)
+        for c in cards:
+            self.review(self.me, c, 9)
+        ExamPlan.objects.create(user=self.me, subject='Physics', exam_on=timezone.localdate() + timedelta(days=5))
+        kinds = lambda: [str(h) for h in nudges.habits(self.me, timezone.now()) if 'twin' in str(h)]
+        self.assertFalse(kinds())
+        for days in (7, 5, 3, 1):
+            for c in cards:
+                self.review(self.me, c, days)
+        self.assertTrue(kinds())
+
+    def test_words_vanish_on_schedule(self):
+        self.assertEqual(self.note().status_code, 200)
+        note, today = VanishingNote.objects.get(), timezone.localdate()
+        gone = [mind.note_today(note, today + timedelta(days=d))['gone'] for d in range(11)]
+        self.assertEqual(gone, sorted(gone))
+        self.assertEqual((gone[0], gone[9], gone[10]), (3, 30, 30))
+        t = mind.note_today(note)
+        self.assertEqual(len(t['ask']), 3)
+        url, (a, b) = f'/vanishing/{note.id}/answer/', t['ask'][:2]
+        self.assertEqual(self.pal.post(url, {'i': a, 'ok': 1}).status_code, 404)
+        self.client.post(url, {'i': a, 'ok': 1})
+        self.client.post(url, {'i': b, 'ok': 0})
+        note.refresh_from_db()
+        after = mind.note_today(note)
+        self.assertTrue(after['words'][a]['gone'])
+        self.assertFalse(after['words'][b]['gone'])
+        self.assertEqual((after['left'], after['known']), (1, 1))
+        tomorrow = mind.note_today(note, today + timedelta(days=1))
+        self.assertTrue(tomorrow['words'][b]['gone'])
+        self.assertIn(b, tomorrow['ask'])
+        self.assertNotIn(a, tomorrow['ask'])
+        self.assertEqual(self.client.post(url, {'i': 999, 'ok': 1}).status_code, 400)
+
+    def test_notes_are_private(self):
+        self.note()
+        note = VanishingNote.objects.get()
+        photo = self.client.get(f'/vanishing/{note.id}/photo/')
+        self.assertEqual(photo.status_code, 200)
+        photo.close()
+        for path in ('', 'photo/'):
+            self.assertEqual(self.pal.get(f'/vanishing/{note.id}/{path}').status_code, 404)
+        self.assertEqual(self.pal.post(f'/vanishing/{note.id}/remove/').status_code, 404)
+        name = note.photo.path
+        self.client.post(f'/vanishing/{note.id}/remove/')
+        self.assertFalse(os.path.exists(name))
+        self.assertEqual(self.note(words=2).status_code, 400)
+        self.assertEqual(self.note(days=0).status_code, 400)
+        junk = [{'t': 'x'}, 5, {'t': 'ok', 'b': [float('nan'), 0, 1, 1]}, {'t': 'fine', 'b': [0, 0, 1, 1], 'c': 'red;background:url(x)'}]
+        self.assertEqual([w['c'] for w in mind.read_words(junk)], ['#ffffff'])
+
+    def test_galaxy_is_shared_only_by_choice(self):
+        deck, cards = self.deck(self.friend, 8, 'Chemistry')
+        for c in cards:
+            self.review(self.friend, c, 0, 3)
+        self.deck(self.me, 4, 'Chemistry')
+        self.assertEqual(mind.neighbours(self.me, [self.friend]), [])
+        self.assertEqual(self.client.post('/galaxy/ask/', {'user': self.friend.id, 'subject': 'Chemistry'}).status_code, 400)
+        self.assertTrue(self.pal.post('/galaxy/share/', {'on': 1}).json()['shared'])
+        near = mind.neighbours(self.me, [self.friend])
+        self.assertEqual(near[0]['learn'], ['Chemistry'])
+        page = self.client.get('/galaxy/')
+        self.assertContains(page, 'ravi')
+        self.assertNotContains(page, 'Chemistry 7?')
+        self.assertNotContains(self.out.get('/galaxy/'), 'ravi')
+        with mock.patch('base.messaging.push'):
+            self.assertEqual(self.client.post('/galaxy/ask/', {'user': self.friend.id, 'subject': 'Chemistry'}).status_code, 200)
+        self.assertIn('Chemistry', ChatMessage.objects.get().content)
+        self.assertEqual(self.client.post('/galaxy/ask/', {'user': self.friend.id, 'subject': 'Anything'}).status_code, 400)
+        self.assertEqual(self.out.post('/galaxy/ask/', {'user': self.friend.id, 'subject': 'Chemistry'}).status_code, 400)
+
+    def test_echo_is_a_fair_test(self):
+        deck, cards = self.deck(self.me, 21)
+        self.pal.post('/echo/new/', {'deck': deck.id})
+        self.assertFalse(EchoNight.objects.exists())
+        self.client.post('/echo/new/', {'deck': deck.id})
+        night = EchoNight.objects.get()
+        self.assertEqual((len(night.cards), sum(c['on'] for c in night.cards)), (16, 8))
+        url = f'/echo/{night.id}/'
+        results = ','.join(f"{c['id']}:{int(c['on'])}" for c in night.cards)
+        self.assertEqual(self.client.post(url + 'morning/', {'results': results}).status_code, 404)
+        self.assertEqual(self.pal.post(url + 'slept/', {'plays': 9}).status_code, 404)
+        self.client.post(url + 'slept/', {'plays': 300, 'minutes': 420})
+        r = self.client.post(url + 'morning/', {'results': results + f',{cards[0].id + 999}:1'}).json()
+        self.assertEqual((r['on'], r['off'], r['stats']['verdict']), ([8, 8], [0, 8], 'wait'))
+        EchoNight.objects.bulk_create([EchoNight(user=self.me, deck=deck, cards=night.cards, results=dict(EchoNight.objects.get(id=night.id).results), state='done', plays=5) for _ in range(5)])
+        self.assertEqual(mind.echo_stats(self.me)['verdict'], 'helps')
+        EchoNight.objects.update(plays=0)
+        self.assertEqual(mind.echo_stats(self.me)['nights'], 0)
+
+    def test_constellation(self):
+        clock = [10 ** 12]
+        with mock.patch('base.mind.now_ms', lambda: clock[0]), mock.patch('base.messaging.push'):
+            self.client.post('/constellation/new/', {'minutes': 15})
+            sky = Sky.objects.get()
+            url = f'/constellation/{sky.code}/'
+            self.assertEqual(self.client.get(url).status_code, 200)
+            self.pal.post(url + 'join/')
+            self.pal.post(url + 'start/')
+            self.assertEqual(self.client.get(url + 'state/').json()['state'], 'waiting')
+            self.client.post(url + 'start/')
+            for c in (self.client, self.pal):
+                c.post(url + 'down/')
+            self.out.post(url + 'down/')
+            self.assertEqual(SkyStar.objects.count(), 2)
+            clock[0] += 10000
+            for _ in range(15):
+                clock[0] += 20000
+                self.client.post(url + 'beat/')
+                self.pal.post(url + 'beat/')
+            state = self.pal.post(url + 'up/').json()
+            self.assertEqual([s['down'] for s in state['stars']], [True, False])
+            for _ in range(31):
+                clock[0] += 20000
+                self.client.post(url + 'beat/')
+            done = self.client.get(url + 'state/').json()
+            self.assertEqual(done['state'], 'done')
+            self.assertEqual([s['part'] for s in done['stars']], [1, round(300 / 900, 3)])
+            self.assertEqual([s['lifts'] for s in done['stars']], [0, 1])
+            self.assertContains(self.client.get('/constellation/'), sky.name)
+
+    def test_lost_phone_goes_dark(self):
+        clock = [10 ** 12]
+        with mock.patch('base.mind.now_ms', lambda: clock[0]), mock.patch('base.messaging.push'):
+            self.client.post('/constellation/new/', {'minutes': 15})
+            url = f'/constellation/{Sky.objects.get().code}/'
+            self.client.post(url + 'start/')
+            self.client.post(url + 'down/')
+            clock[0] += 200000
+            self.assertFalse(self.client.get(url + 'state/').json()['stars'][0]['down'])
+            back = self.client.post(url + 'beat/').json()['stars'][0]
+            self.assertEqual((back['down'], back['lifts'], back['part']), (True, 1, round(65 / 900, 3)))

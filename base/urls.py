@@ -1,5 +1,5 @@
 from django.urls import path
-from . import app_views, play_views, push_views, views, world_views, study_views, chat_views
+from . import app_views, mind_views, play_views, push_views, views, world_views, study_views, chat_views
 from django.contrib.auth import views as auth_views
 from django.views.generic.base import RedirectView
 
@@ -153,6 +153,26 @@ path('api/today-plans/', views.api_today_plans, name='api-today-plans'),
     path('check-plan-reminders/', views.check_plan_reminders, name='check-plan-reminders'),
     path('mark-plan-complete/<int:plan_id>/', views.mark_plan_complete, name='mark-plan-complete'),
 
+    path('future/', mind_views.future, name='future'),
+    path('galaxy/', mind_views.galaxy, name='galaxy'),
+    path('galaxy/share/', mind_views.galaxy_share, name='galaxy-share'),
+    path('galaxy/ask/', mind_views.galaxy_ask, name='galaxy-ask'),
+    path('vanishing/', mind_views.notes, name='notes'),
+    path('vanishing/new/', mind_views.note_new, name='note-new'),
+    path('vanishing/<int:pk>/', mind_views.note_page, name='note'),
+    path('vanishing/<int:pk>/photo/', mind_views.note_photo, name='note-photo'),
+    path('vanishing/<int:pk>/answer/', mind_views.note_answer, name='note-answer'),
+    path('vanishing/<int:pk>/remove/', mind_views.note_remove, name='note-remove'),
+    path('echo/', mind_views.echo, name='echo'),
+    path('echo/new/', mind_views.echo_new, name='echo-new'),
+    path('echo/<int:pk>/<str:action>/', mind_views.echo_do, name='echo-do'),
+    path('constellation/', mind_views.skies, name='skies'),
+    path('constellation/new/', mind_views.sky_new, name='sky-new'),
+    path('constellation/find/', mind_views.sky_find, name='sky-find'),
+    path('constellation/<str:code>/', mind_views.sky_page, name='sky'),
+    path('constellation/<str:code>/state/', mind_views.sky_state, name='sky-state'),
+    path('constellation/<str:code>/<str:action>/', mind_views.sky_do, name='sky-do'),
+    path('mirror/', mind_views.mirror, name='mirror'),
     path('focus/', study_views.focus, name='focus'),
     path('api/focus/log/', study_views.log_focus, name='log-focus'),
     path('insights/', study_views.insights, name='insights'),

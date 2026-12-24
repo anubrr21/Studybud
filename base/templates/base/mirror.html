@@ -1,0 +1,13 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Focus Mirror{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Focus Mirror</h1><p>Your Buddy copies your face, and nudges you when you drift off or get sleepy.</p></div></div>
+  <section class="looking" id="looking" data-state="off"><div class="glass"><div id="twinFace"></div></div><div><p class="look-line" id="lookLine" role="status">It works from your camera, on this device only. No picture is ever sent or saved.</p><p class="sky-clock num" id="lookClock"></p>
+    <div class="row wrap"><button class="btn btn--main" id="look">{% include 'i.html' with n='eye' %}<span>Start the mirror</span></button><label class="switch">Make a sound <input type="checkbox" id="chirp" checked></label></div><dl class="look-tally" id="tally" hidden><div><dt>With you</dt><dd class="num" id="tHere">0%</dd></div><div><dt>Drifted off</dt><dd class="num" id="tDrift">0</dd></div><div><dt>Got sleepy</dt><dd class="num" id="tSleep">0</dd></div></dl></div></section>
+  <p class="muted small" style="margin-top:18px">Looking down at a book or notebook is fine, it only minds when you turn away. The first start downloads about 12 MB. Keep this page open while you study.</p>
+  <video id="cam" playsinline muted hidden></video>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"mirrorData" }}<script type="module" src="{% static 'js/mirror.js' %}"></script>{% endblock %}
