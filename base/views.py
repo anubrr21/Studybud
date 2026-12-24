@@ -101,6 +101,7 @@ def registerPage(request):
             user = form.save(commit=False)
             user.username = user.username.lower()
             user.email = user.email.lower()
+            user.tour = {'state': 'new'}
             
             dummy_emails = [
                 'anubrata@gmail.com',

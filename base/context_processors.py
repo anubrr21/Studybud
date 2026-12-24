@@ -9,6 +9,7 @@ def notification_count(request):
     return {
         'push_id': push_id(user.id),
         'push_ready': user.push_on and bool(key()),
+        'tour_state': (user.tour or {}).get('state', ''),
         'arriving': request.session.pop('arriving', False),
         'nav_notifications': unread.select_related('sender', 'room')[:8],
         'notification_count': unread.count(),

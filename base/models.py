@@ -46,6 +46,8 @@ class User(AbstractUser):
     push_on = models.BooleanField(default=False)
     push_prefs = models.JSONField(default=dict, blank=True)
     nudged_on = models.DateField(null=True, blank=True)
+    tour = models.JSONField(default=dict, blank=True)
+    helper_more = models.BooleanField(default=False)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = []
@@ -717,3 +719,17 @@ class SkyStar(models.Model):
     class Meta:
         ordering = ['id']
         constraints = [models.UniqueConstraint(fields=['sky', 'user'], name='one_star_each')]
+
+
+class HelperNote(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='helper_notes')
+    mine = models.BooleanField(default=False)
+    text = models.TextField()
+    extra = models.JSONField(default=dict, blank=True)
+    outside = models.BooleanField(default=False)
+    vote = models.SmallIntegerField(default=0)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+        indexes = [models.Index(fields=['user', 'created'])]

@@ -6,6 +6,9 @@
   {% if request.user.is_authenticated %}
   <a class="mini-timer num" id="miniTimer" href="{% url 'focus' %}" hidden aria-label="Focus timer">{% include 'i.html' with n='timer' %}<span></span></a>
   {% endif %}
+  {% if request.user.is_authenticated %}
+  <button class="ask-btn" data-helper aria-haspopup="dialog" aria-expanded="false" aria-label="Ask the helper" title="Ask the helper"><span class="ask-face" aria-hidden="true"><i></i><i></i></span><span class="ask-word">Ask</span></button>
+  {% endif %}
   <button class="icon-btn" data-open-places aria-label="Change study place" title="Change study place">{% include 'i.html' with n='palette' %}</button>
 
   {% if request.user.is_authenticated %}
@@ -39,6 +42,7 @@
       <a class="pop-item" href="{% url 'duels' %}">{% include 'i.html' with n='cards' %}Duels</a>
       <a class="pop-item" href="{% url 'activity' %}">{% include 'i.html' with n='flame' %}Activity</a>
       <a class="pop-item" href="{% url 'help-center' %}">{% include 'i.html' with n='help' %}Help</a>
+      <button class="pop-item" type="button" data-tour-start>{% include 'i.html' with n='flag' %}Take the tour</button>
       <a class="pop-item not-in-app" href="{% url 'get-app' %}">{% include 'i.html' with n='down' %}Get the app</a>
       <hr>
       <a class="pop-item" href="{% url 'logout' %}">{% include 'i.html' with n='logout' %}Log out</a>

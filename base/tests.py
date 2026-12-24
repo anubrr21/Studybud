@@ -11,13 +11,13 @@ from channels.testing import WebsocketCommunicator
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 import tempfile
 
-from base import messaging, mind, nudges, play, push, study, world
-from base.models import (Boss, Buddy, Capsule, CardReview, Chat, ChatMessage, ChatParticipant, Device, Duel, EchoNight, ExamPlan, FlashDeck, Flashcard,
+from base import guide, helper, messaging, mind, nudges, play, push, study, world
+from base.models import (Boss, Buddy, Capsule, CardReview, Chat, ChatMessage, ChatParticipant, Device, Duel, EchoNight, ExamPlan, FlashDeck, Flashcard, HelperNote,
                          Heist, HeistCrew, Message, Nudge, RadioShow, Room, Sky, SkyStar, StudyPlan, StudySession, Take, Topic, Trip, User,
                          VanishingNote, WarPoint)
 
@@ -1220,3 +1220,191 @@ class MindTests(Base):
             self.assertFalse(self.client.get(url + 'state/').json()['stars'][0]['down'])
             back = self.client.post(url + 'beat/').json()['stars'][0]
             self.assertEqual((back['down'], back['lifts'], back['part']), (True, 1, round(65 / 900, 3)))
+
+
+FIRST = {'HELPER_KEY': 'k1', 'HELPER_URL': 'https://first.test/', 'HELPER_MODEL': 'one', 'HELPER_BACKUP_KEY': '', 'HELPER_BACKUP_URL': '', 'HELPER_BACKUP_MODEL': ''}
+BACKUP = {'HELPER_BACKUP_KEY': 'k2', 'HELPER_BACKUP_URL': 'https://backup.test/', 'HELPER_BACKUP_MODEL': 'two'}
+
+
+class HelperTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='asker', email='asker@example.com', password='x', email_verified=True)
+        self.other = User.objects.create_user(username='stranger', email='stranger@example.com', password='x', email_verified=True)
+        self.client.force_login(self.user)
+        self.pal = Client()
+        self.pal.force_login(self.other)
+        self.deck = FlashDeck.objects.create(user=self.user, title='Cells')
+        Flashcard.objects.create(deck=self.deck, front='What does the mitochondria make?', back='ATP')
+        theirs = FlashDeck.objects.create(user=self.other, title='Hidden deck')
+        self.secret = Flashcard.objects.create(deck=theirs, front='What is the zanzibar protocol?', back='A private thing')
+
+    def ask(self, text, page='/', client=None):
+        r = (client or self.client).post('/api/helper/ask/', {'text': text, 'page': page})
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_needs_login(self):
+        for url in ('/api/helper/', '/api/tour/'):
+            self.assertEqual(Client().get(url).status_code, 302)
+        self.assertEqual(Client().post('/api/helper/ask/', {'text': 'hi'}).status_code, 302)
+
+    def test_knows_the_features(self):
+        wanted = {
+            'how do boss battles work': 'bosses', 'what is a heist': 'heists', 'where is my buddy': 'buddy', 'how do I change the theme': 'places', 'how do i make flashcards': 'cards',
+            'boss battle kaise khelte hai': 'bosses', 'what is the focus mirror': 'mirror', 'how do duels work': 'duels', 'what is the memory palace': 'palace', 'how do i use the planer': 'planner',
+        }
+        for text, id in wanted.items():
+            with self.subTest(text):
+                self.ask(text)
+                self.assertEqual(HelperNote.objects.get(mine=False).extra.get('id'), id)
+                HelperNote.objects.all().delete()
+
+    def test_every_page_it_links_to_opens(self):
+        for x in guide.FEATURES:
+            with self.subTest(x['id']):
+                url = helper.link(x['id'], self.user)['url'].split('#')[0]
+                self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_never_shows_another_persons_things(self):
+        d = json.dumps(self.ask('what is the zanzibar protocol'))
+        self.assertNotIn('private thing', d)
+        self.assertNotIn('Hidden deck', d)
+        self.assertIn('ATP', json.dumps(self.ask('what does the mitochondria make')))
+        self.assertEqual(self.pal.get('/api/helper/').json()['notes'], [])
+        row = HelperNote.objects.filter(user=self.user, mine=False).first()
+        self.assertEqual(self.pal.post(f'/api/helper/{row.id}/vote/', {'vote': '1'}).status_code, 404)
+        self.pal.post('/api/helper/clear/')
+        self.assertTrue(HelperNote.objects.filter(user=self.user).exclude(text='').exists())
+        self.assertEqual(self.pal.post('/api/helper/card/', {'deck': self.deck.id, 'front': 'a', 'back': 'b'}).status_code, 400)
+
+    def test_commands(self):
+        self.assertEqual(self.ask('start a 30 minute timer')['do']['minutes'], 30)
+        self.assertEqual(self.ask('switch to monsoon')['do'], {'type': 'theme', 'place': 'monsoon'})
+        self.assertEqual(self.ask('take me to the galaxy')['do']['type'], 'go')
+        draft = self.ask('plan physics tomorrow at 6pm for 2 hours')['card']
+        self.assertEqual((draft['from'], draft['minutes']), ('18:00', 120))
+        self.assertFalse(StudyPlan.objects.exists())
+        r = self.client.post('/api/helper/plan/', {k: draft[k] for k in ('title', 'subject', 'day', 'from', 'minutes')})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(StudyPlan.objects.get().user, self.user)
+
+    def test_bad_input(self):
+        good = {'title': 'x', 'day': '2099-01-01', 'from': '10:00', 'minutes': '30'}
+        for change in ({'minutes': '0'}, {'minutes': 'x'}, {'day': 'nope'}, {'day': '2001-01-01'}, {'title': ' '}):
+            self.assertEqual(self.client.post('/api/helper/plan/', {**good, **change}).status_code, 400)
+        self.assertEqual(self.client.post('/api/helper/ask/', {'text': '  '}).status_code, 400)
+        self.assertEqual(self.client.post('/api/helper/card/', {'deck': self.deck.id, 'front': 'a', 'back': ''}).status_code, 400)
+
+    def test_too_many_at_once(self):
+        HelperNote.objects.bulk_create(HelperNote(user=self.user, mine=True, text='hi') for _ in range(20))
+        self.assertEqual(self.client.post('/api/helper/ask/', {'text': 'hello'}).status_code, 429)
+
+    def test_history_vote_and_clear(self):
+        id = self.ask('how do duels work')['id']
+        self.client.post(f'/api/helper/{id}/vote/', {'vote': '1'})
+        notes = self.client.get('/api/helper/').json()['notes']
+        self.assertEqual([n['mine'] for n in notes], [True, False])
+        self.assertEqual((notes[1]['id'], notes[1]['vote']), (id, 1))
+        self.client.post('/api/helper/clear/')
+        self.assertEqual(self.client.get('/api/helper/').json()['notes'], [])
+
+    def test_care_comes_first(self):
+        with override_settings(**FIRST), mock.patch('base.helper.requests.post') as sent:
+            User.objects.filter(id=self.user.id).update(helper_more=True)
+            self.assertIn('14416', self.ask('i want to kill myself')['text'])
+            sent.assert_not_called()
+
+    def test_outside_help_is_only_used_when_chosen(self):
+        with override_settings(**FIRST), mock.patch('base.helper.requests.post') as sent:
+            self.ask('what makes this better than a paper diary')
+            sent.assert_not_called()
+            self.assertTrue(self.client.get('/api/helper/').json()['can_more'])
+        self.client.post('/api/helper/choose/', {'more': '1'})
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.helper_more)
+
+    @override_settings(**FIRST)
+    def test_outside_reply_is_checked(self):
+        self.client.post('/api/helper/choose/', {'more': '1'})
+        said = {'text': 'Try **bosses**. https://evil.example/x <img src=x>', 'pages': ['bosses', 'https://evil.example', 'admin'], 'ask': ['How do I win?'], 'known': True}
+        with mock.patch('base.helper.requests.post') as sent:
+            sent.return_value.json.return_value = {'choices': [{'message': {'content': json.dumps(said)}}]}
+            d = self.ask('what makes this better than a paper diary')
+        sent.assert_called_once()
+        self.assertNotIn('evil', json.dumps(d))
+        self.assertEqual([x['url'] for x in d['links']], [helper.link('bosses')['url']])
+        body = json.dumps(sent.call_args.kwargs['json'])
+        for private in ('asker', 'stranger', '@example.com', 'zanzibar', 'Hidden deck'):
+            self.assertNotIn(private, body)
+
+    @override_settings(**FIRST)
+    def test_falls_back_when_outside_breaks(self):
+        User.objects.filter(id=self.user.id).update(helper_more=True)
+        for broken in ({'side_effect': helper.requests.Timeout}, {'return_value': mock.Mock(json=lambda: {'choices': []})}, {'return_value': mock.Mock(json=lambda: {'choices': [{'message': {'content': 'not json'}}]})}):
+            with mock.patch('base.helper.requests.post', **broken):
+                self.assertTrue(self.ask('what makes this better than a paper diary')['text'])
+        self.assertFalse(HelperNote.objects.filter(outside=True).exists())
+
+    @override_settings(**FIRST, HELPER_EACH=1)
+    def test_daily_limit_survives_clearing(self):
+        User.objects.filter(id=self.user.id).update(helper_more=True)
+        said = {'text': 'Fine.', 'pages': [], 'ask': [], 'known': True}
+        with mock.patch('base.helper.requests.post') as sent:
+            sent.return_value.json.return_value = {'choices': [{'message': {'content': json.dumps(said)}}]}
+            self.ask('what makes this better than a paper diary')
+            self.client.post('/api/helper/clear/')
+            self.ask('what makes this better than a paper notebook')
+        self.assertEqual(sent.call_count, 1)
+
+    def test_backup_answers_when_the_first_fails(self):
+        User.objects.filter(id=self.user.id).update(helper_more=True)
+        StudyPlan.objects.create(user=self.user, title='Quokka revision', subject='Quokka', start_date=timezone.now(), end_date=timezone.now() + timedelta(hours=1), estimated_hours=1)
+        good = mock.Mock(json=lambda: {'choices': [{'message': {'content': json.dumps({'text': 'From the backup.', 'pages': [], 'ask': [], 'known': True})}}]})
+        limit = mock.Mock(raise_for_status=mock.Mock(side_effect=requests.HTTPError('429')))
+        empty = mock.Mock(json=lambda: {'choices': []})
+        for broken in (limit, empty, requests.Timeout()):
+            HelperNote.objects.all().delete()
+            self.ask('how do duels work')
+            with override_settings(**{**FIRST, **BACKUP}), mock.patch('base.helper.requests.post', side_effect=[broken, good]) as sent:
+                self.assertEqual(self.ask('what makes this better than a paper diary')['text'], 'From the backup.')
+            first, second = sent.call_args_list
+            self.assertEqual([c.args[0] for c in (first, second)], ['https://first.test/', 'https://backup.test/'])
+            self.assertEqual([c.kwargs['headers']['Authorization'] for c in (first, second)], ['Bearer k1', 'Bearer k2'])
+            self.assertIn('Quokka', json.dumps(first.kwargs['json']))
+            self.assertNotIn('Quokka', json.dumps(second.kwargs['json']))
+            self.assertEqual([m['role'] for m in second.kwargs['json']['messages']], ['system', 'user'])
+
+    def test_backup_rests_while_the_first_works_and_both_can_fail(self):
+        User.objects.filter(id=self.user.id).update(helper_more=True)
+        good = mock.Mock(json=lambda: {'choices': [{'message': {'content': json.dumps({'text': 'From the first.', 'pages': [], 'ask': [], 'known': True})}}]})
+        with override_settings(**{**FIRST, **BACKUP}):
+            with mock.patch('base.helper.requests.post', side_effect=[good]) as sent:
+                self.assertEqual(self.ask('what makes this better than a paper diary')['text'], 'From the first.')
+                self.assertEqual(sent.call_count, 1)
+            with mock.patch('base.helper.requests.post', side_effect=requests.ConnectionError) as sent:
+                self.assertTrue(self.ask('what makes this better than a paper diary')['text'])
+                self.assertEqual(sent.call_count, 2)
+
+
+class TourTests(TestCase):
+    def test_new_people_get_it_and_older_ones_do_not(self):
+        old = User.objects.create_user(username='longtimer', email='l@example.com', password='x', email_verified=True)
+        self.client.force_login(old)
+        self.assertNotContains(self.client.get('/'), 'data-tour="new"')
+        old.tour = {'state': 'new'}
+        old.save()
+        self.assertContains(self.client.get('/'), 'data-tour="new"')
+        self.client.post('/api/tour/', {'state': 'done', 'seen': 'home,nonsense'})
+        self.assertNotContains(self.client.get('/'), 'data-tour="new"')
+        old.refresh_from_db()
+        self.assertNotIn('nonsense', old.tour['seen'])
+        self.assertEqual(self.client.post('/api/tour/', {'state': 'hacked'}).status_code, 400)
+
+    def test_every_stop_opens(self):
+        user = User.objects.create_user(username='walker', email='w@example.com', password='x', email_verified=True)
+        self.client.force_login(user)
+        steps = self.client.get('/api/tour/').json()['steps']
+        self.assertGreater(len(steps), 30)
+        for url in {s['url'].split('#')[0] for s in steps}:
+            with self.subTest(url):
+                self.assertEqual(self.client.get(url).status_code, 200)

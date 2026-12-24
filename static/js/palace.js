@@ -25,6 +25,7 @@
     }).join('');
     return;
   }
+  if (!d.cards) return;
   const wall = $('#wall'), sheet = $('#cardSheet'), box = $('#relic'), scroll = $('#hallScroll');
   const cols = Math.ceil(d.cards.length / 2);
   wall.style.setProperty('--cols', cols);

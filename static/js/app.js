@@ -172,6 +172,7 @@ const ACTIONS = [
     ['Notifications', '/notifications/', 'bell'], ['Edit profile', '/update-user/', 'gear']] : [['Log in', '/login/', 'user'], ['Sign up', '/register/', 'user']]),
 ].map(([title, url, ic]) => ({ title, url, icon: ic, kind: 'Go to' }))
   .concat(Object.entries(PLACES).map(([id, [name]]) => ({ title: name, place: id, icon: 'palette', kind: 'Study place' })));
+if (signedIn) ACTIONS.push({ title: 'Ask the helper', icon: 'help', kind: 'Help', run: () => Helper.open() }, { title: 'Take the tour', icon: 'flag', kind: 'Help', run: () => Guide.welcome() });
 let pItems = [], pAt = 0, pTimer, pSeq = 0;
 
 function openPalette() { if (palette.open) return; palette.showModal(); pIn.value = ''; findNow(''); }
@@ -184,7 +185,7 @@ function drawPalette(items) {
 }
 function pick(n) {
   const x = pItems[n]; if (!x) return;
-  if (x.place) { palette.close(); setPlace(x.place); } else location.href = x.url;
+  if (x.place) { palette.close(); setPlace(x.place); } else if (x.run) { palette.close(); x.run(); } else location.href = x.url;
 }
 function mark(n) {
   if (!pItems.length) return;

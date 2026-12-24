@@ -3,6 +3,7 @@
 {% block content %}
 <main class="container slim prose">
 <h1>Help</h1>
+{% if request.user.is_authenticated %}<p class="help-start"><button class="btn btn--main" type="button" onclick="Helper.open()">{% include 'i.html' with n='chat' %}Ask the helper</button> <button class="btn btn--quiet" type="button" onclick="Guide.welcome()">{% include 'i.html' with n='flag' %}Take the tour</button></p>{% endif %}
 <div class="search-box" style="margin:22px 0">{% include 'i.html' with n='search' %}<input id="helpSearch" type="search" placeholder="Search the answers" aria-label="Search the answers"></div>
 <section><h2>Studying</h2>
 <details><summary>What is a study place?</summary><p>A theme with its own colours, lettering and moving scenery. Open the palette in the top bar to pick one of eight. You can turn the motion off in the same place.</p></details>

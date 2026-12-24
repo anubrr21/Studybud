@@ -1,9 +1,17 @@
 from django.urls import path
-from . import app_views, mind_views, play_views, push_views, views, world_views, study_views, chat_views
+from . import app_views, helper_views, mind_views, play_views, push_views, views, world_views, study_views, chat_views
 from django.contrib.auth import views as auth_views
 from django.views.generic.base import RedirectView
 
 urlpatterns = [
+    path('api/helper/', helper_views.opened, name='helper'),
+    path('api/helper/ask/', helper_views.ask, name='helper-ask'),
+    path('api/helper/clear/', helper_views.clear, name='helper-clear'),
+    path('api/helper/choose/', helper_views.choose, name='helper-choose'),
+    path('api/helper/plan/', helper_views.add_plan, name='helper-plan'),
+    path('api/helper/card/', helper_views.add_card, name='helper-card'),
+    path('api/helper/<int:pk>/vote/', helper_views.vote, name='helper-vote'),
+    path('api/tour/', helper_views.tour, name='tour'),
     path('api/weekly-goal/', study_views.set_goal, name='set-goal'),
     path('chats/', chat_views.chats, name='chats'),
     path('chat/<int:chat_id>/', chat_views.chats, name='chat-detail'),

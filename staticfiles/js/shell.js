@@ -19,8 +19,9 @@
     try { await now.prompt(); if ((await now.userChoice).outcome !== 'accepted') shut(true); }
     catch { location.href = '/app/'; }
   };
+  const touring = () => document.body.dataset.tour === 'new' || !!store.get('sb-tour')?.on || root.classList.contains('helping');
   const invite = async () => {
-    if (asked || sheet || inApp || store.get(LATER) > Date.now() || /^\/(app|chat|focus|login|register|verify-email|password-reset[a-z-]*|reset)\//.test(location.pathname) || (!offer && device === 'desktop')) return;
+    if (touring() || asked || sheet || inApp || store.get(LATER) > Date.now() || /^\/(app|chat|focus|login|register|verify-email|password-reset[a-z-]*|reset)\//.test(location.pathname) || (!offer && device === 'desktop')) return;
     if (!offer && (await navigator.getInstalledRelatedApps?.().catch(() => []))?.length) return;
     asked = true;
     const steps = device === 'ios'
@@ -66,7 +67,7 @@
     sub.addEventListener('change', () => setTimeout(tell, 300)); tell();
     setTimeout(async () => {
       if (sub.optedIn) { if (!sub.id || !sub.token) await sub.optIn().catch(() => {}); return tell(); }
-      if (!inApp || sheet || store.get('sb-push-off') || store.get(PUSH_LATER) > Date.now() || !('Notification' in window) || /^\/(chat|notifications\/settings)\//.test(location.pathname)) return;
+      if (touring() || !inApp || sheet || store.get('sb-push-off') || store.get(PUSH_LATER) > Date.now() || !('Notification' in window) || /^\/(chat|notifications\/settings)\//.test(location.pathname)) return;
       if (Notification.permission === 'denied') card('Your notifications are blocked', 'You are missing messages from friends.', `<ol>${device === 'ios' ? '<li>Open <b>Settings</b>, then <b>Notifications</b>.</li><li>Choose <b>StudyBuddy</b>.</li>' : '<li>Hold the StudyBuddy icon and tap <b>App info</b>.</li><li>Tap <b>Notifications</b>.</li>'}<li>Turn them on, then open the app again.</li></ol>`, 'Got it');
       else card('Don’t miss a message', 'Hear from friends, rooms and your study plan, even when the app is closed.', '', 'Not now', 'Turn on', () => sub.optIn().catch(() => {}));
     }, 5000);
