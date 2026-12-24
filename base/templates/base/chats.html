@@ -10,6 +10,7 @@
       <button class="icon-btn" id="newChat" aria-label="New chat" title="New chat">{% include 'i.html' with n='edit' %}</button></header>
     <div class="search-box">{% include 'i.html' with n='search' %}<input id="find" type="search" placeholder="Search chats and messages" aria-label="Search chats and messages" autocomplete="off"></div>
     <div class="chips" id="show"><button class="chip active" data-show="all">All</button><button class="chip" data-show="unread">Unread</button><button class="chip" data-show="groups">Groups</button><button class="chip" data-show="archived" id="archivedChip" hidden>Archived</button></div>
+    <div class="parcel" id="parcel" hidden>{% include 'i.html' with n='share' %}<span><b></b><small>Pick a chat to send it to</small></span><button class="icon-btn" aria-label="Cancel sharing">{% include 'i.html' with n='x' %}</button></div>
     <div class="convos" id="convos"></div>
   </section>
 

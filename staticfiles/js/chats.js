@@ -156,6 +156,7 @@
     [['--dm-me', '--on-me', t.message_bubble_user], ['--dm-them', '--on-them', t.message_bubble_other], ['--dm-bg', '--dm-ink', t.background_color]].forEach(([k, ink, v]) => { el.style.setProperty(k, v); el.style.setProperty(ink, light(v) > .18 ? '#14161f' : '#ffffff'); });
   }
   let seq = 0;
+  let parcel = null;
   async function go(id, push = true) {
     if (id && !chats.has(id)) return;
     keepDraft(); const turn = ++seq; stopVoice(); if (recorder) finishRecording(false); closeInfo(); setReply(null); menu.hidden = true;
@@ -170,7 +171,7 @@
       if (turn !== seq) return;
     }
     const incoming = msgs().filter(m => m.uid !== me && m.kind !== 'system'); divider = unread ? incoming[Math.max(0, incoming.length - unread)]?.id || 0 : 0;
-    drawAll(); header(); toEnd(); const line = $('#newLine'); if (line) list.scrollTop = line.offsetTop - 90; end();
+    if (parcel) deliver(); drawAll(); header(); toEnd(); const line = $('#newLine'); if (line) list.scrollTop = line.offsetTop - 90; end();
     list.animate(isStill() ? [] : [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
     readNow(); if (matchMedia('(hover: hover)').matches) body.focus();
     try { const x = await get(`/api/chats/${id}/extras/`); c.theme = x.theme; if (turn === seq) colours(); } catch { }
@@ -474,5 +475,26 @@
     if (act === 'clear' && confirm('Clear every message in this chat for you? Others keep theirs.')) attempt(async () => { await send(`/api/chats/${c.id}/set/`, { clear: 1 }); cache[c.id] = { messages: [], more: false }; drawAll(); drawInfo(); });
   };
 
-  drawList(); if (given.open) go(+given.open, false); else history.replaceState({ chat: null }, '');
+  async function unpack() {
+    if (!new URLSearchParams(location.search).has('shared')) return;
+    history.replaceState({ chat: null }, '', '/chats/');
+    try {
+      const box = await caches.open('studybuddy-shared'), files = []; let text = '';
+      for (const k of await box.keys()) {
+        const r = await box.match(k); if (k.url.endsWith('/text')) text = await r.text();
+        else files.push(new File([await r.blob()], decodeURIComponent(r.headers.get('x-name')), { type: r.headers.get('content-type') }));
+      }
+      await caches.delete('studybuddy-shared');
+      if (!files.length && !text) return showToast('Nothing arrived from the other app. Try sharing it again.', 'warning');
+      parcel = { files, text }; $('#parcel b').textContent = files.length > 1 ? `${files.length} files` : files[0]?.name || text.slice(0, 80); $('#parcel').hidden = false;
+    } catch { showToast('That could not be shared. Use the plus button in a chat instead.', 'error'); }
+  }
+  async function deliver() {
+    const { files, text } = parcel; parcel = null; $('#parcel').hidden = true;
+    if (!files.length) { body.value = text; return grow(); }
+    await offer(files); const c = $('#caption'); if (c && text) c.value = text;
+  }
+  $('#parcel button').onclick = () => { parcel = null; $('#parcel').hidden = true; };
+
+  unpack(); drawList(); if (given.open) go(+given.open, false); else history.replaceState({ chat: null }, '');
 })();

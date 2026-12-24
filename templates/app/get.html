@@ -1,0 +1,19 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Get the app{% endblock %}
+{% block content %}
+<main class="container slim">
+  <section class="get-app">
+    <img src="{% static 'images/app/icon-512.png' %}" width="132" height="132" alt="StudyBuddy app icon">
+    <div>
+      <h1>Put StudyBuddy on your home screen</h1>
+      <p class="muted">Everything on the website, full screen and one tap away. It's free, takes almost no space and updates itself.</p>
+      <button class="btn btn--main" data-install hidden>Install StudyBuddy</button>
+      <p class="get-done" data-installed hidden>{% include 'i.html' with n='check' %}You're using the app.</p>
+    </div>
+  </section>
+  <section class="panel get-steps" data-device="android"><h2>Android</h2><ol><li>Open this page in Chrome.</li><li>Tap <b>Install StudyBuddy</b> above, or open the <b>⋮</b> menu and choose <b>Add to Home screen</b>.</li><li>Tap <b>Install</b>.</li></ol><p class="muted small">Once it's installed, StudyBuddy also appears when you share a photo or file from another app.</p></section>
+  <section class="panel get-steps" data-device="ios"><h2>iPhone and iPad</h2><ol><li>Open this page in Safari.</li><li>Tap the <b>Share</b> button.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol><p class="muted small">You'll need to log in once more the first time you open the app.</p></section>
+  <section class="panel get-steps" data-device="desktop"><h2>Computer</h2><ol><li>Open this page in Chrome or Edge.</li><li>Click <b>Install StudyBuddy</b> above, or the install icon at the end of the address bar.</li></ol></section>
+</main>
+{% endblock %}

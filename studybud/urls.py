@@ -33,6 +33,7 @@ urlpatterns = [
      name='password_reset_complete'),
     
     path('', include('base.urls')),
+    path('push/OneSignalSDKWorker.js', serve_onesignal_worker, {'filename': 'OneSignalSDKWorker.js'}),
     path('OneSignalSDKWorker.js', serve_onesignal_worker, {'filename': 'OneSignalSDKWorker.js'}),
     path('OneSignalSDK.sw.js', serve_onesignal_worker, {'filename': 'OneSignalSDK.sw.js'}),
 

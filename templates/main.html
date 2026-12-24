@@ -7,6 +7,13 @@
   <meta name="description" content="Study rooms, focus timers, flashcards and planning, together with other students.">
   <title>{% block title %}StudyBuddy{% endblock %}</title>
   <link rel="icon" href="{% static 'images/logo.svg' %}" type="image/svg+xml">
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="apple-touch-icon" href="{% static 'images/app/apple-180.png' %}">
+  <meta name="theme-color" content="#1b1445">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="StudyBuddy">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>    (function () {
       var r = document.documentElement, p, s, bag;
       r.classList.remove('no-js');
@@ -73,6 +80,7 @@
   <script src="{% static 'js/scene.js' %}"></script>
   <script src="{% static 'js/app.js' %}"></script>
   <script src="{% static 'js/mark.js' %}"></script>
+  <script src="{% static 'js/shell.js' %}"></script>
   {% block scripts %}{% endblock %}
 
   <script>    if (!/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
@@ -80,6 +88,8 @@
       OneSignalDeferred.push(function (OneSignal) {
         OneSignal.init({
           appId: "9a9d316f-aaeb-4eca-95ee-c70a32e1b3d1",
+          serviceWorkerPath: "push/OneSignalSDKWorker.js",
+          serviceWorkerParam: { scope: "/push/" },
           promptOptions: { slidedown: { prompts: [{ type: "push", autoPrompt: true, text: {
             acceptButton: "Allow", cancelButton: "No thanks",
             message: "Get study reminders and notifications from StudyBuddy"

@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from asgiref.sync import async_to_sync
 from channels.testing import WebsocketCommunicator
+from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -385,3 +386,24 @@ class EmailTests(TestCase):
         self.client.post(reverse('verify-email', args=[user.id]), {'verification_code': '40 29 17'})
         user.refresh_from_db()
         self.assertTrue(user.email_verified)
+
+
+class AppTests(Base):
+    def test_the_app_can_be_installed_and_opens_without_a_login(self):
+        self.client.logout()
+        manifest = self.client.get('/manifest.webmanifest')
+        self.assertEqual(manifest['Content-Type'], 'application/manifest+json')
+        data = manifest.json()
+        for icon in data['icons']:
+            self.assertTrue(finders.find(icon['src'].removeprefix('/static/')), icon['src'])
+        self.client.force_login(self.me)
+        for url in [data['start_url'], *(s['url'] for s in data['shortcuts']), '/offline/', '/app/']:
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+        worker = self.client.get('/sw.js')
+        self.assertIn('javascript', worker['Content-Type'])
+        self.assertIn('no-cache', worker['Cache-Control'])
+        self.assertEqual(self.client.get('/push/OneSignalSDKWorker.js').status_code, 200)
+
+    def test_sharing_without_the_worker_still_lands_in_chats(self):
+        strict = self.client_class(enforce_csrf_checks=True)
+        self.assertRedirects(strict.post('/share/', {'text': 'hi'}), '/chats/', fetch_redirect_response=False)
