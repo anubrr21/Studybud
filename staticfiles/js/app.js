@@ -398,9 +398,7 @@ document.addEventListener('DOMContentLoaded', () => {
   unread(); reminders();
   setInterval(unread, 60000); setInterval(reminders, 60000);
   window.updateUnreadCount = unread;
-  const look = () => Live.send({ t: 'look', on: !document.hidden });
-  Live.on('open', () => { Focus.told = true; look(); });
-  document.addEventListener('visibilitychange', look); setInterval(() => { if (!document.hidden) look(); }, 120000);
+  Live.on('open', () => { Focus.told = true; });
   Live.on('msg', d => {
     scene.pulse();
     if (document.body.matches('.chat-page')) return;

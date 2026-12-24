@@ -10,6 +10,13 @@ from django.views.decorators.http import require_POST
 from . import nudges, push
 
 
+def _switch_on(user):
+    if not user.push_on:
+        user.push_on = True
+        user.save(update_fields=['push_on'])
+        nudges.refresh(user.id)
+
+
 @login_required
 def settings_page(request):
     return render(request, 'base/notification_settings.html', {
@@ -20,10 +27,7 @@ def settings_page(request):
 @login_required
 @require_POST
 def subscribed(request):
-    if not request.user.push_on:
-        request.user.push_on = True
-        request.user.save(update_fields=['push_on'])
-        nudges.refresh(request.user.id)
+    _switch_on(request.user)
     return JsonResponse({'success': True})
 
 
@@ -51,6 +55,7 @@ def try_one(request):
     sent = push.post([request.user.id], 'Knock knock 🚪', 'It works. This is how StudyBuddy will reach you.', '/notifications/settings/', topic='test')
     if not sent:
         return JsonResponse({'error': 'It could not be sent. Allow notifications on this device, wait a few seconds and try again.'}, status=502)
+    _switch_on(request.user)
     return JsonResponse({'success': True})
 
 

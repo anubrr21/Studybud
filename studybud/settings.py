@@ -17,6 +17,11 @@ REDIS_URL = os.environ.get('REDIS_URL') or os.environ.get('KV_URL')
 BREVO_API_KEY = os.environ.get('BREVO_SMTP_KEY')
 DEFAULT_FROM_EMAIL = 'StudyBud <no-reply@studybud.com>'
 LOGIN_URL = '/login/'
+LOGGING = {
+    'version': 1, 'disable_existing_loggers': False,
+    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'loggers': {'base': {'handlers': ['console'], 'level': 'INFO'}},
+}
 SESSION_COOKIE_AGE = 60 * 24 * 3600
 PASSWORD_RESET_TIMEOUT = 24 * 3600
 LOGIN_REDIRECT_URL = '/'

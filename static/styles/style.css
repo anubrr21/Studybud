@@ -885,3 +885,11 @@ button, a, label, summary { touch-action: manipulation; }
 .push-device { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; } .push-device > div { flex: 1 1 240px; } .push-device [hidden] { display: none; }
 .push-choices { margin-bottom: 14px; } .push-choices .switch { padding: 14px 0; border-top: 1px solid var(--line); } .push-choices .switch:first-of-type { margin-top: 12px; }
 .push-choices small { display: block; margin-top: 2px; font-weight: 400; color: var(--muted); }
+.install-sheet { position: fixed; z-index: var(--z-modal); right: 20px; bottom: 20px; width: min(420px, 100vw - 24px); padding: 22px; display: grid; grid-template-columns: 76px 1fr; gap: 16px 18px; align-items: center; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); animation: sheet-up .5s var(--spring); }
+.install-sheet img { width: 76px; height: 76px; } .install-sheet h2 { font-size: 2.1rem; line-height: 1.2; } .install-sheet p { margin-top: 5px; color: var(--muted); }
+.install-sheet ol, .install-row { grid-column: 1 / -1; } .install-sheet ol { display: grid; gap: 7px; padding: 14px 16px 14px 36px; border-radius: 15px; background: var(--raised); }
+.install-row { display: flex; gap: 10px; } .install-row .btn { flex: 1; justify-content: center; }
+.asking-install #onesignal-slidedown-container { display: none !important; }
+@keyframes sheet-up { from { transform: translateY(110%); } }
+@media (max-width: 900px) { .install-sheet { left: 12px; right: 12px; width: auto; bottom: calc(12px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .install-sheet { animation: none; } }

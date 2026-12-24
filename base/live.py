@@ -42,7 +42,6 @@ class LiveConsumer(AsyncWebsocketConsumer):
         if hasattr(self, 'staying'):
             self.staying.cancel()
         await presence.leave('site', self.user.id, self.link)
-        await presence.leave('looking', self.user.id, self.link)
         here = await presence.people('site')
         if self.user.id not in here:
             await database_sync_to_async(
@@ -117,8 +116,3 @@ class LiveConsumer(AsyncWebsocketConsumer):
                 await call(nudges.refresh)(me.id)
                 if ends and ends - now > 10 * 60000:
                     await call(push.friend_active)(me, f'{me.username} just sat down to study 👀', 'Pull up a chair. Focus is easier with company.', '/focus/', wait=False)
-        elif kind == 'look':
-            if d.get('on'):
-                await presence.join('looking', me.id, self.link)
-            else:
-                await presence.leave('looking', me.id, self.link)

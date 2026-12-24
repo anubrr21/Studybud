@@ -48,7 +48,7 @@ def post(user_ids, title, body, url, topic='', at=None, once=None):
         'headings': {'en': title}, 'contents': {'en': body}, 'url': settings.SITE_URL + url,
         'chrome_web_icon': icon, 'firefox_icon': icon,
         'chrome_web_badge': settings.SITE_URL + static('images/app/badge-96.png'),
-        'ttl': 4 * 3600,
+        'ttl': 4 * 3600 if at else 24 * 3600, 'priority': 10,
     }
     if topic:
         data['web_push_topic'] = topic
@@ -59,8 +59,8 @@ def post(user_ids, title, body, url, topic='', at=None, once=None):
     try:
         reply = requests.post(API, timeout=6, headers={'Authorization': f'Key {key()}'}, json=data)
         sent = reply.json().get('id') if reply.ok else ''
-        if not sent:
-            log.warning('Push not sent: %s %s', reply.status_code, reply.text[:300])
+        if not sent or reply.json().get('errors'):
+            log.warning('Push not sent to everyone: %s %s', reply.status_code, reply.text[:300])
         return sent or ''
     except (requests.RequestException, ValueError) as e:
         log.warning('Push failed: %s', type(e).__name__)
@@ -90,20 +90,18 @@ async def _send(batches):
         await sync_to_async(post, thread_sensitive=False)(*batch)
 
 
-async def _busy():
-    return set(await presence.people('looking')) | set(await presence.focusing())
-
-
 def notify(user_ids, kind, title, body, url, topic='', hidden='', once='', wait=True):
     if not key():
         return 0
     try:
-        busy = async_to_sync(_busy)()
-        people = [u for u in User.objects.filter(id__in=set(user_ids), push_on=True)
-                  if u.id not in busy and wants(u, kind)]
+        busy = set(async_to_sync(presence.focusing)())
+        asked = set(user_ids)
+        ready = list(User.objects.filter(id__in=asked, push_on=True))
+        people = [u for u in ready if u.id not in busy and wants(u, kind)]
         if once:
             people = [u for u in people if Nudge.objects.get_or_create(
                 user=u, key=once, defaults={'send_at': timezone.now(), 'title': title[:200]})[1]]
+        log.info('Push %s: asked %s, ready %s, focusing %s, sending %s', kind, len(asked), len(ready), len(busy & asked), len(people))
         shown = [u.id for u in people if not hidden or wants(u, 'preview')]
         secret = [u.id for u in people if u.id not in shown]
         batches = [(ids, title, text[:180], url, topic) for ids, text in ((shown, body), (secret, hidden)) if ids]

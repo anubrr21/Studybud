@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
@@ -20,6 +21,7 @@ def manifest(request):
         'description': 'Study rooms, chats, focus timers and flashcards, together with other students.',
         'start_url': '/', 'scope': '/', 'display': 'standalone', 'lang': 'en',
         'background_color': '#1b1445', 'theme_color': '#1b1445', 'categories': ['education', 'productivity', 'social'],
+        'related_applications': [{'platform': 'webapp', 'url': settings.SITE_URL + '/manifest.webmanifest'}],
         'launch_handler': {'client_mode': 'navigate-existing'},
         'icons': [_icon('icon-192', 192), _icon('icon-512', 512), _icon('maskable-512', 512, 'maskable'),
                   _icon('badge-96', 96, 'monochrome')],

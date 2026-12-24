@@ -467,6 +467,18 @@ class PushTests(Base):
         messaging.send(self.me, chat.id, 'Muted')
         self.assertEqual(len(self.sent()), count)
 
+    def test_an_open_laptop_does_not_silence_the_phone(self):
+        chat = Chat.objects.create()
+        chat.participants.add(self.me, self.pal)
+        with mock.patch('base.presence.people', mock.AsyncMock(return_value={self.pal.id})):
+            messaging.send(self.me, chat.id, 'Are you there?')
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_a_working_test_message_switches_the_rest_on(self):
+        User.objects.filter(id=self.me.id).update(push_on=False)
+        self.assertEqual(self.client.post('/api/push/test/').status_code, 200)
+        self.assertTrue(User.objects.get(id=self.me.id).push_on)
+
     def test_a_broken_sender_never_breaks_a_message(self):
         chat = Chat.objects.create()
         chat.participants.add(self.me, self.pal)

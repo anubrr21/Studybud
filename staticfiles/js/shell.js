@@ -7,11 +7,39 @@
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
 
-  let offer = null;
+  const LATER = 'sb-install-later';
+  let offer = null, sheet = null, asked = false;
+  const shut = later => {
+    if (later) store.set(LATER, Date.now() + 86400000);
+    root.classList.remove('asking-install'); sheet?.remove(); sheet = null;
+  };
+  const install = async () => {
+    if (!offer) return;
+    const now = offer; offer = null; shut(); show();
+    try { await now.prompt(); if ((await now.userChoice).outcome !== 'accepted') shut(true); }
+    catch { location.href = '/app/'; }
+  };
+  const invite = async () => {
+    if (asked || sheet || inApp || store.get(LATER) > Date.now() || /^\/(app|chat|focus|login|register|verify-email|password-reset[a-z-]*|reset)\//.test(location.pathname) || (!offer && device === 'desktop')) return;
+    if (!offer && (await navigator.getInstalledRelatedApps?.().catch(() => []))?.length) return;
+    asked = true;
+    const steps = device === 'ios'
+      ? `<ol><li>Tap the <b>Share</b> button in your browser.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol>`
+      : `<ol><li>Open the <b>⋮</b> menu in your browser.</li><li>Choose <b>Add to Home screen</b> or <b>Install app</b>.</li></ol>`;
+    sheet = document.createElement('section');
+    sheet.className = 'install-sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-labelledby', 'installTitle');
+    sheet.innerHTML = `<img src="/static/images/app/icon-192.png" width="76" height="76" alt=""><div><h2 id="installTitle">Get the StudyBuddy app</h2><p>Full screen, one tap away, with a nudge when a friend messages you.</p></div>${offer ? '' : steps}<div class="install-row"><button class="btn btn--quiet" data-later>${offer ? 'Not now' : 'Got it'}</button>${offer ? '<button class="btn btn--main" data-install-now>Install</button>' : ''}</div>`;
+    root.classList.add('asking-install'); document.body.append(sheet);
+    $('[data-later]', sheet).onclick = () => shut(true);
+    const go = $('[data-install-now]', sheet); if (go) go.onclick = install;
+  };
+  addEventListener('keydown', e => { if (e.key === 'Escape' && sheet) shut(true); });
+  const settle = $('#arrival') ? 4200 : 1500;
+  if (device !== 'desktop') setTimeout(invite, settle + (device === 'ios' ? 0 : 4000));
   const buttons = $$('[data-install]'), show = () => buttons.forEach(b => { b.hidden = !offer; });
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; show(); });
-  addEventListener('appinstalled', () => { offer = null; show(); showToast('StudyBuddy is installed. Look for it with your other apps.', 'success'); });
-  buttons.forEach(b => { b.onclick = async () => { if (!offer) return; const now = offer; offer = null; await now.prompt(); await now.userChoice; show(); }; });
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; show(); if (sheet) { shut(); asked = false; } setTimeout(invite, Math.max(0, settle - performance.now())); });
+  addEventListener('appinstalled', () => { offer = null; shut(); show(); showToast('StudyBuddy is installed. Look for it with your other apps.', 'success'); });
+  buttons.forEach(b => { b.onclick = install; });
   $$('[data-installed]').forEach(el => { el.hidden = !inApp; });
   const mine = $(`.get-steps[data-device="${device}"]`); if (mine) { mine.classList.add('mine'); $('.get-app').after(mine); }
 
