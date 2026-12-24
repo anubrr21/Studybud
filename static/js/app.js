@@ -33,7 +33,7 @@ async function post(url, data = {}) {
     headers: { 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
   });
   if (res.redirected && res.url.includes('/login')) { location.href = res.url; return new Promise(() => {}); }
-  if (!res.ok) throw new Error(res.status);
+  if (!res.ok) throw Object.assign(new Error(res.status), { why: (await res.json().catch(() => ({}))).error });
   return res.json();
 }
 function hm(minutes) {
@@ -332,6 +332,7 @@ const Focus = {
   },
 };
 function notify(title, body) {
+  if (document.body.dataset.push && window.OneSignal?.User?.PushSubscription?.optedIn) return;
   if ('Notification' in window && Notification.permission === 'granted') {
     try { new Notification(title, { body, icon: '/static/images/logo.svg' }); } catch { }
   }
@@ -397,7 +398,9 @@ document.addEventListener('DOMContentLoaded', () => {
   unread(); reminders();
   setInterval(unread, 60000); setInterval(reminders, 60000);
   window.updateUnreadCount = unread;
-  Live.on('open', () => { Focus.told = true; });
+  const look = () => Live.send({ t: 'look', on: !document.hidden });
+  Live.on('open', () => { Focus.told = true; look(); });
+  document.addEventListener('visibilitychange', look); setInterval(() => { if (!document.hidden) look(); }, 120000);
   Live.on('msg', d => {
     scene.pulse();
     if (document.body.matches('.chat-page')) return;

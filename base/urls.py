@@ -1,5 +1,5 @@
 from django.urls import path
-from . import app_views, views, study_views, chat_views
+from . import app_views, push_views, views, study_views, chat_views
 from django.contrib.auth import views as auth_views
 from django.views.generic.base import RedirectView
 
@@ -9,6 +9,11 @@ urlpatterns = [
     path('chat/<int:chat_id>/', chat_views.chats, name='chat-detail'),
     path('start-chat/<int:user_id>/', chat_views.start_chat, name='start-chat'),
     path('join/<str:token>/', chat_views.join_group, name='join-group'),
+    path('notifications/settings/', push_views.settings_page, name='push-settings'),
+    path('api/push/on/', push_views.subscribed, name='push-on'),
+    path('api/push/choose/', push_views.choose, name='push-choose'),
+    path('api/push/test/', push_views.try_one, name='push-try'),
+    path('api/nudges/', push_views.daily, name='nudges'),
     path('manifest.webmanifest', app_views.manifest, name='manifest'),
     path('sw.js', app_views.service_worker, name='service-worker'),
     path('offline/', app_views.offline, name='offline'),

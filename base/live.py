@@ -8,7 +8,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.utils import timezone
 
-from . import messaging, presence
+from . import messaging, nudges, presence, push
 from .models import User
 
 
@@ -34,6 +34,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
             await self.presence(contacts, True)
             await self.count(len(here))
         await database_sync_to_async(messaging.receipt_all)(user)
+        await database_sync_to_async(nudges.refresh)(user.id, force=False)
 
     async def disconnect(self, code):
         if not self.user:
@@ -41,6 +42,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
         if hasattr(self, 'staying'):
             self.staying.cancel()
         await presence.leave('site', self.user.id, self.link)
+        await presence.leave('looking', self.user.id, self.link)
         here = await presence.people('site')
         if self.user.id not in here:
             await database_sync_to_async(
@@ -84,7 +86,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
             if len(self.recent) == self.recent.maxlen and now - self.recent[0] < 10:
                 raise messaging.Refused('That was a lot of messages. Wait a few seconds.')
             self.recent.append(now)
-            await call(messaging.send)(me, int(d['chat']), d['body'], parent=d.get('parent'), key=d.get('key'))
+            await call(messaging.send)(me, int(d['chat']), d['body'], parent=d.get('parent'), key=d.get('key'), wait=False)
         elif kind == 'typing':
             chat = int(d['chat'])
             await call(messaging.membership)(me, chat)
@@ -112,3 +114,11 @@ class LiveConsumer(AsyncWebsocketConsumer):
             ends = int(ends) if ends and now < float(ends) < now + 4 * 3600e3 else None
             if await presence.focus(me.id, ends):
                 await self.presence(await call(messaging.contacts)(me.id), True)
+                await call(nudges.refresh)(me.id)
+                if ends and ends - now > 10 * 60000:
+                    await call(push.friend_active)(me, f'{me.username} just sat down to study 👀', 'Pull up a chair. Focus is easier with company.', '/focus/', wait=False)
+        elif kind == 'look':
+            if d.get('on'):
+                await presence.join('looking', me.id, self.link)
+            else:
+                await presence.leave('looking', me.id, self.link)

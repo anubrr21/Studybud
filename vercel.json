@@ -2,5 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "django",
   "buildCommand": "python build.py",
-  "regions": ["sin1"]
+  "regions": [
+    "sin1"
+  ],
+  "crons": [
+    {
+      "path": "/api/nudges/",
+      "schedule": "0 0 * * *"
+    }
+  ]
 }

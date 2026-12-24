@@ -24,6 +24,7 @@ from django.shortcuts import render
 from datetime import datetime,timedelta
 from .models import StudyPlan, StudyResource, StudySession
 from . import study
+from . import nudges, push
 from django.urls import reverse
 from django.db import models
 import calendar
@@ -37,56 +38,6 @@ from PIL import Image
 import io
 from .emails import send_verification_email, send_password_reset_email
 from django.contrib.auth.views import PasswordResetView
-
-
-def send_push_notification(user_id, title, message, url=None, notification_type=None, sender_name=None):
-    
-    app_id = "9a9d316f-aaeb-4eca-95ee-c70a32e1b3d1"
-    rest_api_key = os.environ.get('ONESIGNAL_REST_API_KEY')
-    
-    if not rest_api_key:
-        print("❌ ONESIGNAL_REST_API_KEY not set in environment")
-        return None
-    
-    headers = {
-        "Content-Type": "application/json; charset=utf-8",
-        "Authorization": f"Basic {rest_api_key}"
-    }
-    
-    payload = {
-        "app_id": app_id,
-        "include_external_user_ids": [str(user_id)],
-        "headings": {"en": title},
-        "contents": {"en": message},
-        "chrome_web_icon": settings.SITE_URL + "/static/images/logo.svg",
-        "firefox_icon": settings.SITE_URL + "/static/images/logo.svg",
-    }
-    
-    if url:
-        payload["url"] = url
-    else:
-        payload["url"] = settings.SITE_URL + "/notifications/"
-    
-    payload["data"] = {
-        "type": notification_type,
-        "sender": sender_name,
-        "timestamp": str(timezone.now())
-    }
-    
-    payload["small_icon"] = "ic_stat_onesignal_default"
-    
-    try:
-        response = requests.post(
-            "https://onesignal.com/api/v1/notifications",
-            headers=headers,
-            data=json.dumps(payload)
-        )
-        result = response.json()
-        print(f"✅ Push notification sent: {result}")
-        return result
-    except Exception as e:
-        print(f"❌ Push notification error: {e}")
-        return None
 
 
 def loginPage(request):
@@ -329,14 +280,7 @@ def room(request, pk):
                     type='comment'
                 )
                 
-                send_push_notification(
-                    user_id=room.host.id,
-                    title=f"💬 New comment in {room.name}",
-                    message=f"@{request.user.username} commented: {body[:50]}...",
-                    url=f"/room/{room.id}/",
-                    notification_type='comment',
-                    sender_name=request.user.username
-                )
+                push.notify([room.host_id], 'rooms', f'{request.user.username} in {room.name}', body, f'/room/{room.id}/', topic=f'room-{room.id}', hidden='New comment')
                 
                 participants_to_notify = room.participants.exclude(id=request.user.id).exclude(id=room.host.id)
                 for participant in participants_to_notify:
@@ -346,14 +290,7 @@ def room(request, pk):
                         room=room,
                         type='comment'
                     )
-                    send_push_notification(
-                        user_id=participant.id,
-                        title=f"💬 New comment in {room.name}",
-                        message=f"@{request.user.username} commented: {body[:50]}...",
-                        url=f"/room/{room.id}/",
-                        notification_type='comment',
-                        sender_name=request.user.username
-                    )
+                    push.notify([participant.id], 'rooms', f'{request.user.username} in {room.name}', body, f'/room/{room.id}/', topic=f'room-{room.id}', hidden='New comment')
 
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 return JsonResponse({
@@ -441,6 +378,7 @@ def createRoom(request):
             description=request.POST.get('description')
         )
         room.participants.add(request.user)
+        push.friend_active(request.user, f'{request.user.username} just opened a room 🚪', f'{room.name}. The good seats go first.', f'/room/{room.id}/')
         return redirect('room', pk=room.id)
 
     context = {'form': form, 'topics': topics, 'topic_value': request.GET.get('topic', '')}
@@ -544,14 +482,7 @@ def toggle_like(request, pk):
                 type='like'
             )
             
-            send_push_notification(
-                user_id=room.host.id,
-                title=f"❤️ {request.user.username} liked your room",
-                message=f"@{request.user.username} liked '{room.name}'",
-                url=f"/room/{room.id}/",
-                notification_type='like',
-                sender_name=request.user.username
-            )
+            push.notify([room.host_id], 'rooms', f'{request.user.username} liked {room.name} ❤️', 'Good rooms get noticed. See who’s inside.', f'/room/{room.id}/', once=f'like:{room.id}:{request.user.id}')
     return JsonResponse({
         "liked": liked,
         "total_likes": room.likes.count()
@@ -591,14 +522,7 @@ def toggle_follow(request, pk):
             type='follow'
         )
         
-        send_push_notification(
-            user_id=target_user.id,
-            title=f"@{request.user.username} followed you",
-            message=f"{request.user.username} started following you",
-            url=f"/profile/{request.user.id}/",
-            notification_type='follow',
-            sender_name=request.user.username
-        )
+        push.notify([target_user.id], 'rooms', f'{request.user.username} is following you 👋', 'New study buddy? Take a look at what they’re working on.', f'/profile/{request.user.id}/', once=f'follow:{request.user.id}')
     return JsonResponse({
         "following": following,
         "followers_count": target_user.followers.count()
@@ -1069,6 +993,7 @@ def create_study_plan(request):
             if plan.status == 'overdue' and plan.end_date > timezone.now():
                 plan.status = 'pending'
             plan.save()
+            nudges.refresh(request.user.id)
             messages.success(request, f'"{plan.title}" updated.')
             return redirect(f"{reverse('study-planner')}?date={timezone.localtime(plan.start_date):%Y-%m-%d}")
         else:
@@ -1083,6 +1008,7 @@ def create_study_plan(request):
                     'start_date': fields['start_date'] + shift,
                     'end_date': fields['end_date'] + shift,
                 })
+            nudges.refresh(request.user.id)
             count = len(offsets) + 1
             messages.success(request, f'"{fields["title"]}" added to your planner'
                              + (f' on {count} days.' if count > 1 else '.'))
@@ -1109,6 +1035,7 @@ def delete_study_plan(request, plan_id):
     if request.method != 'POST':
         return redirect('study-planner')
     get_object_or_404(StudyPlan, id=plan_id, user=request.user).delete()
+    nudges.refresh(request.user.id)
     return JsonResponse({'success': True})
 
 @login_required
@@ -1122,6 +1049,7 @@ def update_plan_status(request, plan_id):
         if actual_hours:
             plan.actual_hours = float(actual_hours)
         plan.save()
+        nudges.refresh(request.user.id)
         
         return JsonResponse({'success': True})
     
@@ -1287,6 +1215,7 @@ def mark_plan_complete(request, plan_id):
     gained = study.plan_xp(plan) if plan.status != 'completed' else 0
     plan.status = 'completed'
     plan.save()
+    nudges.refresh(request.user.id)
     level = study.level_for(study.collect(request.user)['xp'])
     return JsonResponse({'success': True, 'xp': gained, 'level': level,
                          'leveled_up': level['level'] > before})

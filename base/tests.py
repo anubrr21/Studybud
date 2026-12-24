@@ -1,6 +1,9 @@
 import json
-from datetime import timedelta
+import os
+from datetime import datetime, timedelta
+from unittest import mock
 
+import requests
 from asgiref.sync import async_to_sync
 from channels.testing import WebsocketCommunicator
 from django.contrib.staticfiles import finders
@@ -10,8 +13,8 @@ from django.urls import reverse
 from django.utils import timezone
 import tempfile
 
-from base import messaging, study
-from base.models import (Chat, ChatMessage, FlashDeck, Flashcard, Message, Room, StudyPlan,
+from base import messaging, nudges, push, study
+from base.models import (Chat, ChatMessage, ChatParticipant, FlashDeck, Flashcard, Message, Nudge, Room, StudyPlan,
                          StudySession, Topic, User)
 
 
@@ -407,3 +410,127 @@ class AppTests(Base):
     def test_sharing_without_the_worker_still_lands_in_chats(self):
         strict = self.client_class(enforce_csrf_checks=True)
         self.assertRedirects(strict.post('/share/', {'text': 'hi'}), '/chats/', fetch_redirect_response=False)
+
+
+class PushTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.pal = make_user('pushpal')
+        User.objects.filter(id__in=[self.me.id, self.pal.id]).update(push_on=True)
+        self.pal.refresh_from_db()
+        self.client.force_login(self.me)
+        self.at = timezone.make_aware(datetime(2026, 12, 23, 6, 0))
+        for patch in (mock.patch.dict(os.environ, {'ONESIGNAL_REST_API_KEY': 'test'}),
+                      mock.patch('base.push.requests.delete', return_value=mock.Mock(ok=True, status_code=200))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch('base.push.requests.post')
+        self.post = patch.start()
+        self.addCleanup(patch.stop)
+        self.post.return_value.ok = True
+        self.post.return_value.json.return_value = {'id': 'abc'}
+
+    def sent(self):
+        return [c.kwargs['json'] for c in self.post.call_args_list]
+
+    def keys(self, now=None):
+        user = User.objects.get(id=self.pal.id)
+        return {w['key'].split(':')[0]: w for w in nudges.wanted(user, now or self.at)}
+
+    def studied(self, *days_ago, minutes=30):
+        for n in days_ago:
+            start = self.at + timedelta(hours=6) - timedelta(days=n)
+            StudySession.objects.create(user=self.pal, subject='Optics', start_time=start,
+                                        end_time=start + timedelta(minutes=minutes), duration=minutes)
+
+    def test_a_follow_reaches_only_that_person_once(self):
+        for _ in range(3):
+            self.client.post(reverse('toggle-follow', args=[self.pal.id]))
+        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual(self.sent()[0]['include_aliases'], {'external_id': [push.push_id(self.pal.id)]})
+
+    def test_chat_messages_respect_mute_choices_and_focus(self):
+        chat = Chat.objects.create()
+        chat.participants.add(self.me, self.pal)
+        messaging.send(self.me, chat.id, 'See you at 8')
+        self.assertEqual(self.sent()[-1]['contents'], {'en': 'See you at 8'})
+        User.objects.filter(id=self.pal.id).update(push_prefs={'preview': False})
+        messaging.send(self.me, chat.id, 'Secret')
+        self.assertEqual(self.sent()[-1]['contents'], {'en': 'New message'})
+        count = len(self.sent())
+        User.objects.filter(id=self.pal.id).update(push_prefs={'chats': False})
+        messaging.send(self.me, chat.id, 'Off')
+        User.objects.filter(id=self.pal.id).update(push_prefs={})
+        with mock.patch('base.push.presence.focusing', mock.AsyncMock(return_value={self.pal.id: 1})):
+            messaging.send(self.me, chat.id, 'Busy')
+        ChatParticipant.objects.update_or_create(chat=chat, user=self.pal, defaults={'muted': True})
+        messaging.send(self.me, chat.id, 'Muted')
+        self.assertEqual(len(self.sent()), count)
+
+    def test_a_broken_sender_never_breaks_a_message(self):
+        chat = Chat.objects.create()
+        chat.participants.add(self.me, self.pal)
+        self.post.side_effect = requests.ConnectionError
+        self.assertEqual(messaging.send(self.me, chat.id, 'Still here').content, 'Still here')
+
+    def test_streak_and_comeback_messages(self):
+        self.studied(1, 2, 3)
+        self.assertIn('3', self.keys()['streak']['title'] + self.keys()['streak']['body'])
+        self.studied(0)
+        self.assertNotIn('streak', self.keys())
+        self.assertIn('back', self.keys(self.at + timedelta(days=3)))
+        self.assertNotIn('back', self.keys(self.at + timedelta(days=5)))
+
+    def test_weekly_messages(self):
+        self.studied(0, 1, minutes=100)
+        sunday = self.keys(self.at + timedelta(days=4))
+        self.assertEqual(timezone.localtime(sunday['week']['at']).hour, 19)
+        self.assertIn('goal', self.keys(self.at + timedelta(days=2)))
+
+    def test_cards_wait_for_three_and_stop_after_a_review(self):
+        deck = FlashDeck.objects.create(user=self.pal, title='Bio')
+        cards = [Flashcard.objects.create(deck=deck, front='a', back='b', due=self.at) for _ in range(3)]
+        self.assertIn('cards', self.keys())
+        cards[0].delete()
+        self.assertNotIn('cards', self.keys())
+
+    def test_plans_are_scheduled_moved_and_cancelled(self):
+        start = timezone.now() + timedelta(hours=5)
+        plan = StudyPlan.objects.create(user=self.pal, title='Waves', subject='Physics', start_date=start,
+                                        end_date=start + timedelta(hours=1), reminder=60)
+        row = lambda: Nudge.objects.filter(user=self.pal, key__startswith='plan:')
+        nudges.refresh(self.pal.id)
+        nudges.refresh(self.pal.id)
+        self.assertEqual(row().count(), 1)
+        self.assertEqual(sum(p['web_push_topic'] == 'plan' for p in self.sent()), 1)
+        plan.start_date += timedelta(hours=1)
+        plan.save()
+        nudges.refresh(self.pal.id)
+        self.assertEqual(row().count(), 1)
+        self.assertEqual(push.requests.delete.call_count, 1)
+        plan.delete()
+        nudges.refresh(self.pal.id)
+        self.assertEqual(row().count(), 0)
+
+    def test_every_message_can_be_filled_in(self):
+        words = dict(title='T', when='5 minutes', subject='S', n=3, next=4, name='N', minutes='2 minutes', left='1 hour',
+                     percent=80, total='2 hours', more='1 hour', before='1 hour', top='S', days='2 days')
+        for options in (nudges.PLAN, nudges.STREAK, nudges.CARDS, nudges.GOAL, nudges.WEEK_UP, nudges.WEEK, nudges.DONE,
+                        list(nudges.BACK.values()), list(nudges.FIRST.values())):
+            for i in range(len(options)):
+                self.assertNotIn('{', ''.join(nudges.pick(options, i, **words)))
+
+    def test_the_daily_run_happens_once_and_can_be_locked(self):
+        self.assertEqual(self.client.get('/api/nudges/').json()['people'], 2)
+        self.assertEqual(self.client.get('/api/nudges/').json()['people'], 0)
+        with mock.patch.dict(os.environ, {'CRON_SECRET': 'x' * 20}):
+            self.assertEqual(self.client.get('/api/nudges/').status_code, 401)
+
+    def test_choices_and_private_ids(self):
+        page = self.client.get('/notifications/settings/')
+        self.assertContains(page, push.push_id(self.me.id))
+        self.client.post('/api/push/choose/', {'kind': 'habits', 'on': '0'})
+        self.assertEqual(User.objects.get(id=self.me.id).push_prefs, {'habits': False})
+        self.assertEqual(self.client.post('/api/push/choose/', {'kind': 'nope'}).status_code, 400)
+        self.client.logout()
+        self.assertNotContains(self.client.get('/login/'), push.push_id(self.me.id))

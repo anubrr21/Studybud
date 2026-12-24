@@ -9,8 +9,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import study
-from .models import (CardReview, FlashDeck, Flashcard, Room, StudyPlan,
+from . import nudges, study
+from .models import (CardReview, FlashDeck, Flashcard, Nudge, Room, StudyPlan,
                      StudySession, Topic, User)
 
 MAX_CARDS = 500
@@ -66,6 +66,7 @@ def log_focus(request):
     if plan:
         plan.actual_hours += minutes / 60
         plan.save()
+    nudges.refresh(request.user.id)
     data = study.collect(request.user)
     level = study.level_for(data['xp'])
     return JsonResponse({
@@ -124,6 +125,7 @@ def set_goal(request):
         return JsonResponse({'error': 'Pick a goal between half an hour and 100 hours.'}, status=400)
     request.user.weekly_goal = round(hours * 60)
     request.user.save(update_fields=['weekly_goal'])
+    nudges.refresh(request.user.id)
     return JsonResponse({'success': True})
 
 
@@ -218,6 +220,8 @@ def grade_card(request, pk):
         return JsonResponse({'error': 'Unknown grade'}, status=400)
     study.schedule_card(card, grade).save()
     CardReview.objects.create(user=request.user, card=card, grade=grade)
+    if Nudge.objects.filter(user=request.user, send_at__gt=timezone.now(), key__regex='^(cards|streak):').exists():
+        nudges.refresh(request.user.id)
     return JsonResponse({'success': True, 'interval': card.interval})
 
 

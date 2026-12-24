@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Count, F, Max, Q
 from django.utils import timezone
 
+from . import push as pushes
 from .models import Chat, ChatMessage, ChatParticipant, User
 
 PAGE = 50
@@ -150,7 +151,7 @@ def extras(user, chat_id):
     }
 
 
-def send(user, chat_id, body='', kind='text', parent=None, key=None, data=None, forwarded=False, **file):
+def send(user, chat_id, body='', kind='text', parent=None, key=None, data=None, forwarded=False, wait=True, **file):
     info = membership(user, chat_id)
     body = str(body or '').strip()[:4000]
     if kind == 'text' and not body:
@@ -166,6 +167,16 @@ def send(user, chat_id, body='', kind='text', parent=None, key=None, data=None, 
     for people, quiet in ((everyone - muted, False), (everyone & muted, True)):
         push(people, t='msg', m=packed, key=key, who=user.username, muted=quiet,
              group=info.chat.name if info.chat.is_group else '')
+    if kind != 'system':
+        title, text = user.username, summary(m)
+        if kind == 'study':
+            title, text = f'{user.username} saved you a seat 🪑', f"{m.data.get('minutes')} minutes of focus, together. Join in?"
+        elif info.chat.is_group:
+            text = f'{user.username}: {text}'
+        if info.chat.is_group and kind != 'study':
+            title = info.chat.name
+        pushes.notify(everyone - muted - {user.id}, 'chats', title, text, f'/chat/{chat_id}/', topic=f'chat-{chat_id}',
+                      hidden='New message', wait=wait)
     return m
 
 
@@ -185,7 +196,7 @@ def send_poll(user, chat_id, question, options, many=False):
 def study_together(user, chat_id, minutes):
     minutes = max(5, min(180, int(minutes)))
     ends = int(timezone.now().timestamp() * 1000) + minutes * 60000
-    return send(user, chat_id, kind='study', data={'minutes': minutes, 'ends': ends})
+    return send(user, chat_id, kind='study', data={'minutes': minutes, 'ends': ends}, wait=False)
 
 
 def forward(user, message_id, chat_ids):

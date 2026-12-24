@@ -43,6 +43,9 @@ class User(AbstractUser):
 
     last_seen = models.DateTimeField(null=True, blank=True)
     weekly_goal = models.PositiveIntegerField(default=300)
+    push_on = models.BooleanField(default=False)
+    push_prefs = models.JSONField(default=dict, blank=True)
+    nudged_on = models.DateField(null=True, blank=True)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = []
@@ -457,3 +460,16 @@ class CardReview(models.Model):
     card = models.ForeignKey(Flashcard, on_delete=models.SET_NULL, null=True)
     grade = models.PositiveSmallIntegerField()
     created = models.DateTimeField(auto_now_add=True)
+
+
+class Nudge(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='nudges')
+    key = models.CharField(max_length=80)
+    title = models.CharField(max_length=200, blank=True)
+    body = models.CharField(max_length=300, blank=True)
+    send_at = models.DateTimeField()
+    push_id = models.CharField(max_length=40, blank=True, default='')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'key'], name='one_nudge_per_key')]
+        indexes = [models.Index(fields=['user', 'send_at'])]

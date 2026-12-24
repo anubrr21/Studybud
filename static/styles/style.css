@@ -882,3 +882,6 @@ button, a, label, summary { touch-action: manipulation; }
 .parcel { display: flex; align-items: center; gap: 12px; margin: 4px 14px 10px; padding: 10px 8px 10px 16px; border-radius: 14px; background: var(--accent); color: var(--on-accent); }
 .parcel[hidden] { display: none; } .parcel span { flex: 1; min-width: 0; } .parcel b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .parcel small { display: block; } .parcel .icon-btn { color: inherit; }
 @media (max-width: 560px) { .get-app { flex-direction: column; align-items: flex-start; gap: 20px; margin-top: 12px; } .get-app img { width: 96px; } }
+.push-device { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; } .push-device > div { flex: 1 1 240px; } .push-device [hidden] { display: none; }
+.push-choices { margin-bottom: 14px; } .push-choices .switch { padding: 14px 0; border-top: 1px solid var(--line); } .push-choices .switch:first-of-type { margin-top: 12px; }
+.push-choices small { display: block; margin-top: 2px; font-weight: 400; color: var(--muted); }

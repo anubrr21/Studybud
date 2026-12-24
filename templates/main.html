@@ -44,7 +44,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&text=StudyBuddy&display=swap">
   <link rel="stylesheet" href="{% static 'styles/style.css' %}">
 </head>
-<body class="{% if request.user.is_authenticated %}has-rail {% endif %}{% block body_class %}{% endblock %}" data-user="{{ request.user.id|default:'' }}">
+<body class="{% if request.user.is_authenticated %}has-rail {% endif %}{% block body_class %}{% endblock %}" data-user="{{ request.user.id|default:'' }}"{% if push_ready %} data-push="1"{% endif %}>
   {% if arriving %}<div class="arrival" id="arrival" aria-hidden="true"><div class="arrival-arch"><i></i><i></i></div><p></p></div>{% endif %}
   <div class="sky"></div>
   <canvas id="scene" aria-hidden="true"></canvas>
@@ -83,18 +83,22 @@
   <script src="{% static 'js/shell.js' %}"></script>
   {% block scripts %}{% endblock %}
 
-  <script>    if (!/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
+  <script>
+    if (!/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
       window.OneSignalDeferred = window.OneSignalDeferred || [];
-      OneSignalDeferred.push(function (OneSignal) {
-        OneSignal.init({
+      OneSignalDeferred.push(async OneSignal => {
+        await OneSignal.init({
           appId: "9a9d316f-aaeb-4eca-95ee-c70a32e1b3d1",
+          serviceWorkerOverrideForTypical: true,
+          path: "/",
           serviceWorkerPath: "push/OneSignalSDKWorker.js",
-          serviceWorkerParam: { scope: "/push/" },
-          promptOptions: { slidedown: { prompts: [{ type: "push", autoPrompt: true, text: {
-            acceptButton: "Allow", cancelButton: "No thanks",
-            message: "Get study reminders and notifications from StudyBuddy"
-          } }] } }
+          serviceWorkerParam: { scope: "/push/" }
         });
+        const id = "{{ push_id|default:'' }}";
+        if (!id) { if (OneSignal.User.externalId) await OneSignal.logout(); return; }
+        await OneSignal.login(id);
+        const sub = OneSignal.User.PushSubscription, tell = () => { if (sub.optedIn && !{{ push_ready|yesno:'true,false' }}) post('/api/push/on/').catch(() => {}); };
+        sub.addEventListener('change', tell); tell();
       });
       document.head.append(Object.assign(document.createElement('script'), { src: 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js', defer: true }));
     }

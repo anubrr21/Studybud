@@ -2,7 +2,7 @@
 {% block title %}Notifications{% endblock %}
 {% block content %}
 <main class="container slim">
-  <div class="page-head"><h1>Notifications</h1></div>
+  <div class="page-head"><h1>Notifications</h1><a class="btn btn--quiet" href="{% url 'push-settings' %}">Settings</a></div>
   {% if notifications %}
   <div class="search-box" style="margin-bottom:14px">{% include 'i.html' with n='search' %}<input id="find" type="search" placeholder="Search by person or room" aria-label="Search notifications"></div>
   <div class="row between wrap" style="margin-bottom:10px">

@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.contrib.auth import get_user_model
 
 from . import presence
+from . import push as pushes
 
 ROOM_REACTIONS = ['👍', '❤️', '😂', '🔥', '🎯', '🤔']
 
@@ -408,5 +409,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 message=message,
                 type='comment'
             )
+        reached = {user.id}
+        if parent_message and parent_message.user_id != user.id:
+            reached.add(parent_message.user_id)
+            pushes.notify([parent_message.user_id], 'rooms', f'{user.username} replied to you', message_text, f'/room/{room.id}/',
+                          topic=f'room-{room.id}', hidden=f'New reply in {room.name}', wait=False)
+        if room.host_id not in reached:
+            pushes.notify([room.host_id], 'rooms', f'{user.username} in {room.name}', message_text, f'/room/{room.id}/',
+                          topic=f'room-{room.id}', hidden='New comment', wait=False)
 
         return message

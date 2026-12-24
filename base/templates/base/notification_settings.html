@@ -1,0 +1,48 @@
+{% extends 'main.html' %}
+{% block title %}Notification settings{% endblock %}
+{% block content %}
+<main class="container slim">
+  <div class="page-head"><h1>Notification settings</h1></div>
+  <section class="panel push-device" id="pushDevice">
+    <div><h2>This device</h2><p class="muted" id="pushState" role="status">Checking…</p></div>
+    <button class="btn btn--main" id="pushOn" hidden>Turn on</button>
+    <button class="btn" id="pushTry" hidden>Send a test</button>
+    <button class="btn btn--quiet" id="pushOff" hidden>Turn off here</button>
+  </section>
+  <section class="panel push-choices">
+    <h2>What you want to hear about</h2>
+    {% for key, label, hint, on in choices %}<label class="switch"><span>{{ label }}<small>{{ hint }}</small></span><input type="checkbox" data-kind="{{ key }}" {% if on %}checked{% endif %}></label>{% endfor %}
+  </section>
+  <p class="muted small">Messages about your streak, cards and week are limited to two a day. New messages stay quiet while your focus timer is running.</p>
+</main>
+{% endblock %}
+{% block scripts %}
+<script>
+  $$('.push-choices input').forEach(box => { box.onchange = async () => {
+    try { await post('{% url "push-choose" %}', { kind: box.dataset.kind, on: box.checked ? 1 : 0 }); } catch { box.checked = !box.checked; showToast('That was not saved. Check your connection.', 'error'); }
+  }; });
+  (() => {
+    const state = $('#pushState'), on = $('#pushOn'), off = $('#pushOff'), trial = $('#pushTry');
+    const say = (text, a, b) => { state.textContent = text; on.hidden = !a; off.hidden = trial.hidden = !b; };
+    const phone = root.dataset.device === 'ios' && !root.classList.contains('in-app');
+    if (phone) return say('On an iPhone, add StudyBuddy to your home screen first, then open it from there and come back to this page.');
+    if (!('Notification' in window) || !('PushManager' in window)) return say('This browser cannot show notifications.');
+    if (!window.OneSignalDeferred) return say('Notifications only work on the live website.');
+    const slow = setTimeout(() => say('Notifications could not load. An ad blocker may be stopping them.'), 12000);
+    OneSignalDeferred.push(OneSignal => {
+      clearTimeout(slow);
+      const sub = OneSignal.User.PushSubscription;
+      const draw = () => Notification.permission === 'denied' ? say('Blocked. Allow notifications for StudyBuddy in your browser or phone settings, then reload this page.')
+        : sub.optedIn ? say('Notifications are on.', false, true) : say('Notifications are off.', true);
+      sub.addEventListener('change', draw);
+      on.onclick = async () => { on.disabled = true; try { await sub.optIn(); } finally { on.disabled = false; draw(); } };
+      off.onclick = async () => { await sub.optOut(); draw(); };
+      trial.onclick = async () => {
+        trial.disabled = true;
+        try { await post('{% url "push-try" %}'); showToast('On its way. It can take a few seconds.', 'success'); } catch (e) { showToast(e.why || 'That did not work. Check your connection.', 'error'); } finally { trial.disabled = false; }
+      };
+      draw();
+    });
+  })();
+</script>
+{% endblock %}
