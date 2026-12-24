@@ -1,90 +1,15 @@
-{% load static %}
-
 {% for room in rooms %}
-<div class="roomListRoom">
-
-  <!-- HEADER - FIXED AVATAR -->
-  <div class="roomListRoom__header">
-    {% if room.host %}
-      <a href="{% url 'user-profile' room.host.id %}" style="display:flex; align-items:center; gap:8px;">
-        <div class="avatar avatar--small">
-          <!-- Always use avatar_url - it handles both base64 and default -->
-          <img src="{{ room.host.avatar_url }}" alt="Avatar" />
-              
-        </div>
-        <span>@{{ room.host.username }}</span>
-      </a>
-    {% else %}
-      <div style="display:flex; align-items:center; gap:8px;">
-        <div class="avatar avatar--small">
-          <img src="{% static 'images/avatar.svg' %}" alt="Default Avatar" />
-        </div>
-        <span>Deleted User</span>
-      </div>
-    {% endif %}
-
-    <div class="roomListRoom__actions">
-      <span>{{ room.created|timesince }} ago</span>
-    </div>
+<article class="room-card" style="--h:{{ room.topic_id|default:0|stringformat:'d' }}">
+  <div class="door" aria-hidden="true"><b>{{ room.topic.name|default:room.name|slice:':1'|upper }}</b></div>
+  <div style="min-width:0">
+    <h3><a href="{% url 'room' room.id %}">{{ room.name }}</a></h3>
+    {% if room.description %}<p class="desc">{{ room.description|truncatechars:140 }}</p>{% endif %}
+    <p class="meta">
+      {% if room.topic %}<a href="{% url 'all-rooms' %}?q={{ room.topic.name|urlencode }}">{{ room.topic.name }}</a>{% endif %}
+      <span>{{ room.people }} {{ room.people|pluralize:'person,people' }}</span>
+      <a href="{% url 'user-profile' room.host.id %}">hosted by {{ room.host.username }}</a>
+    </p>
   </div>
-
-  <!-- CONTENT -->
-  <div class="roomListRoom__content">
-    <a href="{% url 'room' room.id %}">{{ room.name }}</a>
-  </div>
-
-  <!-- META -->
-  <div class="roomListRoom__meta" style="display:flex; justify-content:space-between; align-items:center;">
-
-    <!-- LEFT SIDE -->
-    <div style="display:flex; gap:20px; align-items:center;">
-      <a href="{% url 'room' room.id %}" class="roomListRoom__joined">
-        {{ room.participants.all.count }} Joined
-      </a>
-
-      <p class="roomListRoom__topic">{{ room.topic.name }}</p>
-    </div>
-
-    <!-- RIGHT SIDE (LIKE) -->
-    <div style="display:flex; align-items:center; gap:6px; cursor:pointer;"
-         onclick="likeRoom('{{ room.id }}', this)">
-
-        <span class="heart-icon">
-            {% if request.user in room.likes.all %}
-                ❤️
-            {% else %}
-                🤍
-            {% endif %}
-        </span>
-
-        <span class="like-count">
-            {{ room.likes.count }}
-        </span>
-    </div>
-
-  </div>
-
-</div>
+  <button class="like" data-room="{{ room.id }}" aria-pressed="{% if request.user in room.likes.all %}true{% else %}false{% endif %}" aria-label="Like {{ room.name }}">{% include 'i.html' with n='heart' %}<span class="num">{{ room.likes.count }}</span></button>
+</article>
 {% endfor %}
-
-<script>
-function likeRoom(roomId, element) {
-    fetch(`/like-room/${roomId}/`, {
-        method: 'POST',
-        headers: {
-            'X-CSRFToken': '{{ csrf_token }}',
-            'X-Requested-With': 'XMLHttpRequest'
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        // Update heart icon
-        const heartIcon = element.querySelector('.heart-icon');
-        heartIcon.innerHTML = data.liked ? '❤️' : '🤍';
-        
-        // Update like count
-        const likeCount = element.querySelector('.like-count');
-        likeCount.innerHTML = data.total_likes;
-    });
-}
-</script>

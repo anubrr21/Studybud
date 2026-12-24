@@ -1,0 +1,2 @@
+<div class="heat-wrap" tabindex="0" role="img" aria-label="Study time per day"><div class="heat">{% for week in heatmap %}{% for d in week %}<i data-s="{{ d.step }}" {% if d.future %}class="future"{% else %}title="{{ d.date|date:'j M' }}: {{ d.minutes }} min"{% endif %}></i>{% endfor %}{% endfor %}</div></div>
+<div class="heat-key">Less <span class="heat"><i></i><i data-s="1"></i><i data-s="2"></i><i data-s="3"></i><i data-s="4"></i></span> More</div>

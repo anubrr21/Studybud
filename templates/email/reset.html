@@ -1,0 +1,25 @@
+{% extends 'email/base.html' %}
+{% block preview %}Choose a new password. The link works once, for the next 24 hours.{% endblock %}
+{% block hero %}<img src="{{ art }}/reset.gif" width="600" alt="Locked out?" style="display:block;width:100%;height:auto;border:0;border-radius:28px 28px 0 0;color:#ffffff;font-size:34px;line-height:90px;font-weight:bold;text-align:center">{% endblock %}
+{% block body %}
+<tr><td class="side" style="padding:36px 44px 38px">
+  <p class="title" style="margin:0;font-size:27px;line-height:35px;font-weight:bold;overflow-wrap:anywhere">Here's a new key, {{ name }}.</p>
+  <p style="margin:10px 0 26px;font-size:17px;line-height:27px;color:#4b4376">Use it to choose a new password. It works once, for the next 24&nbsp;hours.</p>
+  {% include 'email/button.html' with href=link label='Choose a new password' %}
+  {% include 'email/details.html' %}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px"><tr><td bgcolor="#fff3cd" style="background:#fff3cd;border-radius:14px;padding:18px 22px;font-size:15px;line-height:23px;color:#1b1445"><strong>Didn't ask for this?</strong> Your password is still the same, and you can ignore this email. Don't forward it: anyone with the link could change your password.</td></tr></table>
+</td></tr>
+<tr><td class="side" style="padding:0 44px 16px">
+  <p class="title" style="margin:0 0 22px;padding-top:34px;border-top:2px solid #e9e6fa;font-size:25px;line-height:33px;font-weight:bold">What happens next</p>
+  {% for title, text in steps %}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:22px"><tr>
+    <td width="46" valign="top" style="width:46px"><table role="presentation" width="46" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" bgcolor="#ffd257" style="background:#ffd257;border-radius:23px 23px 6px 6px;border-bottom:4px solid #1b1445;padding:14px 0 7px;font-size:20px;line-height:24px;font-weight:bold">{{ forloop.counter }}</td></tr></table></td>
+    <td valign="middle" style="padding-left:18px"><p style="margin:0;font-size:17px;line-height:24px;font-weight:bold">{{ title }}</p><p style="margin:3px 0 0;font-size:15px;line-height:23px;color:#4b4376">{{ text }}</p></td>
+  </tr></table>
+  {% endfor %}
+</td></tr>
+<tr><td class="side" style="padding:0 44px 36px">
+  <p style="margin:0;font-size:14px;line-height:22px;color:#4b4376">Button not working? Paste this into your browser:<br><a href="{{ link }}" style="color:#5f4fd6;word-break:break-all">{{ link }}</a></p>
+</td></tr>
+{% endblock %}
+{% block why %}This was sent to {{ email }} because a password reset was requested for your StudyBuddy account.{% endblock %}

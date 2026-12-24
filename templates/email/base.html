@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{ subject }}</title>
+<style>
+  .btn:hover { background: #1b1445 !important; }
+  .link:hover { color: #1b1445 !important; }
+  @media (max-width: 480px) {
+    .side { padding-left: 22px !important; padding-right: 22px !important; }
+    .digit { font-size: 27px !important; padding: 18px 0 12px !important; }
+    .gap { width: 5px !important; }
+    .art { width: 72px !important; }
+    .art img { width: 72px !important; }
+    .title { font-size: 23px !important; line-height: 30px !important; }
+    .label { width: 78px !important; }
+    .half { display: block !important; width: 100% !important; padding: 0 0 20px !important; }
+  }
+</style>
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes rise { from { transform: translateY(22px) scale(.86); } 60% { transform: translateY(-5px) scale(1.03); } }
+    @keyframes nudge { 0%, 88%, 100% { transform: none; } 92% { transform: translateY(-4px); } 96% { transform: translateY(1px); } }
+    .digit { animation: rise .6s cubic-bezier(.2, .8, .3, 1) both; }
+    .d2 { animation-delay: .08s; } .d3 { animation-delay: .16s; } .d4 { animation-delay: .24s; } .d5 { animation-delay: .32s; } .d6 { animation-delay: .4s; }
+    .btn { transition: background .2s; animation: nudge 5s 2s infinite; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#e9e6fa;-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{% block preview %}{% endblock %}&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#e9e6fa"><tr><td align="center" style="padding:28px 10px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:28px;overflow:hidden;font-family:'Trebuchet MS','Segoe UI',Arial,sans-serif;color:#1b1445">
+  <tr><td bgcolor="#1b1445" style="background:#1b1445;border-radius:28px 28px 0 0;font-size:0;line-height:0">{% block hero %}{% endblock %}</td></tr>
+  {% block body %}{% endblock %}
+  <tr><td class="side" style="padding:0 44px 40px">
+    <p class="title" style="margin:0 0 18px;padding-top:34px;border-top:2px solid #e9e6fa;font-size:25px;line-height:33px;font-weight:bold">Good to know</p>
+    {% for q, a in answers %}<p style="margin:0{% if not forloop.first %};padding-top:18px{% endif %};font-size:16px;line-height:24px;font-weight:bold">{{ q }}</p>
+    <p style="margin:3px 0 0;font-size:15px;line-height:24px;color:#4b4376">{{ a }}</p>{% endfor %}
+  </td></tr>
+  <tr><td class="side" bgcolor="#1b1445" style="background:#1b1445;border-radius:0 0 28px 28px;padding:32px 44px 34px">
+    <img src="{{ art }}/wordmark.png" width="208" height="40" alt="StudyBuddy" style="display:block;border:0;color:#ffffff;font-size:24px;font-weight:bold">
+    <p style="margin:16px 0 0;font-size:15px;line-height:23px;color:#ffffff">Study rooms, chats and focus timers for people who'd rather not study alone.</p>
+    <p style="margin:14px 0 0;font-size:14px;line-height:22px"><a href="{{ site }}/" style="color:#ffd257">Open StudyBuddy</a> &nbsp;&nbsp; <a href="{{ site }}/help-center/" style="color:#ffd257">Help</a> &nbsp;&nbsp; <a href="{{ site }}/privacy-policy/" style="color:#ffd257">Privacy</a> &nbsp;&nbsp; <a href="{{ site }}/terms-of-service/" style="color:#ffd257">Terms</a></p>
+    <p style="margin:18px 0 0;padding-top:18px;border-top:1px solid #3b2f80;font-size:13px;line-height:21px;color:#c9c2f2">{% block why %}{% endblock %} Questions? Just reply.</p>
+  </td></tr>
+</table>
+</td></tr></table>
+</body>
+</html>

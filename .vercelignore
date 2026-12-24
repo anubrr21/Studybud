@@ -1,0 +1,8 @@
+db.sqlite3
+media/
+.env*
+**/__pycache__/
+*.pyc
+.git
+README.md
+base/test_brevo.py

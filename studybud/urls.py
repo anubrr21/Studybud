@@ -9,12 +9,10 @@ from django.conf import settings
 from django.http import HttpResponseNotFound
 
 def serve_onesignal_worker(request, filename):
-    """Serve OneSignal worker files from root"""
     file_path = os.path.join(settings.BASE_DIR, filename)
     if os.path.exists(file_path):
         return FileResponse(open(file_path, 'rb'), content_type='application/javascript')
     return HttpResponseNotFound()
-
 
 
 urlpatterns = [
@@ -35,7 +33,6 @@ urlpatterns = [
      name='password_reset_complete'),
     
     path('', include('base.urls')),
-    # Serve OneSignal worker files
     path('OneSignalSDKWorker.js', serve_onesignal_worker, {'filename': 'OneSignalSDKWorker.js'}),
     path('OneSignalSDK.sw.js', serve_onesignal_worker, {'filename': 'OneSignalSDK.sw.js'}),
 

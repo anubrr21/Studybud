@@ -1,5 +1,5 @@
 🚀 Live Demo
-Experience StudyBuddy live: https://studybud-kxsv.onrender.com
+Experience StudyBuddy live: https://studybuddy-theta-seven.vercel.app
 
 📋 Table of Contents
 Overview
@@ -41,80 +41,44 @@ StudyBuddy is a modern, real-time communication platform designed specifically f
 
 📊 Activity Feed - Real-time feed of all platform activities
 
-💬 Room Features (Group Chats)
-📝 Create Study Rooms - Create topic-specific rooms for group discussions
+📚 Study tools
+⏱️ Focus timer - Follows you across pages and logs every finished session
 
-📌 Pin Messages - Pin important messages (max 3 per room)
+🗓️ Planner - Week and month view of study plans
 
-↩️ Reply to Messages - Threaded conversations with reply indicators
+🃏 Flashcards - Decks that bring cards back just before you would forget them
 
-✏️ Edit/Delete Messages - Full message management
+📈 Insights - Weekly goal, best study hours, streaks, subjects, and a picture of your week to share
 
-❤️ Like Rooms - Show appreciation for useful rooms
+💬 Study rooms
+📝 Topic rooms with replies, reactions, pinned messages, likes and live participants
 
-👥 Participant Tracking - See who's in each room
+💌 Chats and groups
+👥 One-to-one chats and groups with admins and invite links
 
-🔔 Room Notifications - Get notified of comments and likes
+✅ Sent, delivered and read ticks, typing, online and last seen
 
-💌 Personal Messaging
-💬 One-on-One Chats - Private messaging between users
+🎙️ Voice messages, photos and files, polls, and "Study together now" shared timers
 
-🔌 Real-time Communication - Instant message delivery via WebSockets
+↩️ Reply, react, edit, forward, star, pin, search, and delete for me or everyone
 
-🖼️ File Sharing - Share images and documents (up to 10MB)
+📥 Archive, mute, unread filter, drafts and chat colours
 
-👍 Message Reactions - React to messages with emojis
+🔔 Notifications
+📨 Live alerts for follows, likes, comments and messages, with filters
 
-📌 Pin Messages - Pin important conversations
+🎨 Look and feel
+🏞️ Eight study places - Observatory, monsoon window, chalkboard, gulmohar tree, notebook, old library, night train and kite season. A new one opens at each login (this can be turned off)
 
-↩️ Reply to Messages - Contextual replies
+🪟 A living logo - It hops, winks and changes colour as you move around
 
-🗑️ Delete Options - "Delete for me" or "Delete for everyone"
+♿ Respects the system's reduced motion setting, and scenery can be switched off
 
-✍️ Typing Indicators - See when someone is typing
-
-🟢 Online Status - Real-time online/offline status
-
-🎨 Custom Themes - 30+ beautiful chat themes
-
-📱 Mobile Actions - Long press on mobile for message actions
-
-🔔 Notifications System
-📨 Real-time Notifications - Instant alerts for follows, likes, and comments
-
-🔍 Advanced Filters - Filter by type, date, or search content
-
-📅 Date Filter - View notifications from specific dates
-
-✅ Read/Unread Status - Track which notifications you've seen
-
-🔗 Clickable Links - Direct navigation to relevant content
-
-👥 Social Features
-🔄 Follow System - Follow other users
-
-🤝 Mutual Followers - See friends in common
-
-📊 Follower/Following Counts - Track your network
-
-💡 Suggested Users - Discover new study partners
-
-🎨 UI/UX
-🌙 Dark Theme - Easy on the eyes for late-night study sessions
-
-📱 Fully Responsive - Perfect on desktop, tablet, and mobile
-
-🍞 Toast Notifications - Elegant pop-up messages
-
-⚡ Smooth Animations - Fluid transitions and hover effects
-
-🔍 Live Search - Instant filtering across all pages
-
-📅 Calendar Filters - Date-based content filtering
+📱 Works on phones, tablets and desktops
 
 🛠️ Tech Stack
 Backend
-Django (v5.0) - High-level Python web framework
+Django (v6.0) - High-level Python web framework
 
 Django Channels - WebSocket support for real-time features
 
@@ -140,10 +104,10 @@ Email Verification - 6-digit code verification
 
 Password Reset - Secure password recovery
 
-Resend - Modern email delivery service
+Brevo - Email delivery
 
 Deployment
-Render - Cloud platform for hosting
+Vercel - Hosting, with Neon Postgres, Upstash Redis and private Vercel Blob storage
 
 Gunicorn/Daphne - ASGI server for WebSocket support
 
@@ -207,7 +171,6 @@ CLOUDINARY_API_SECRET=your-api-secret
 Run migrations
 
 bash
-python manage.py makemigrations
 python manage.py migrate
 Create superuser (optional)
 
@@ -223,6 +186,11 @@ Main site: http://localhost:8000
 
 Admin panel: http://localhost:8000/admin
 
+Run the tests
+
+bash
+python manage.py test base.tests
+
 📁 Project Structure
 text
 Studybud/
@@ -234,11 +202,13 @@ Studybud/
 │   │   ├── room.html
 │   │   ├── profile.html
 │   │   ├── chats.html
-│   │   ├── chat_detail.html
 │   │   ├── notifications.html
 │   │   └── ...
 │   ├── static/                 # CSS, JS, images
-│   ├── consumers.py            # WebSocket consumers
+│   ├── consumers.py            # Study room WebSocket
+│   ├── live.py                 # Site-wide WebSocket (chats, presence)
+│   ├── messaging.py            # Chat and group rules
+│   ├── study.py                # Streaks, XP, flashcards, insights
 │   ├── models.py               # Database models
 │   ├── views.py                # View functions
 │   ├── urls.py                 # URL routing
@@ -272,13 +242,14 @@ Real-time Chat
 javascript
 // WebSocket connection
 const socket = new WebSocket(
-    'ws://' + window.location.host + '/ws/chat/' + chatId + '/'
+    'ws://' + window.location.host + '/ws/live/'
 );
 
 // Send message
 socket.send(JSON.stringify({
-    'type': 'message',
-    'content': message
+    't': 'send',
+    'chat': chatId,
+    'body': message
 }));
 Email Verification
 python
@@ -325,24 +296,10 @@ CHANNEL_LAYERS = {
     },
 }
 🚢 Deployment
-Deploy on Render
-Push code to GitHub
+Deploy on Vercel
+Connect a Postgres database, a Redis database and a private Blob store to the project
 
-bash
-git add .
-git commit -m "Ready for deployment"
-git push
-Create a new Web Service on Render
-
-Connect your GitHub repository
-
-Select "Python" environment
-
-Set build command: pip install -r requirements.txt
-
-Set start command: daphne studybud.asgi:application -b 0.0.0.0 -p $PORT
-
-Add environment variables in Render dashboard:
+Add environment variables in the Vercel dashboard:
 
 SECRET_KEY
 
@@ -350,9 +307,15 @@ DATABASE_URL
 
 REDIS_URL
 
-RESEND_API_KEY
+BLOB_READ_WRITE_TOKEN
 
-Deploy! 🚀
+BREVO_API_KEY
+
+Deploy
+
+bash
+npx vercel deploy --prod
+The build runs build.py, which applies database migrations in production.
 
 🤝 Contributing
 Contributions are welcome! Here's how you can help:
@@ -392,14 +355,14 @@ GitHub: @anubrr21
 
 Project Link: https://github.com/anubrr21/Studybud
 
-Live Demo: https://studybud-kxsv.onrender.com
+Live Demo: https://studybuddy-theta-seven.vercel.app
 
 🙏 Acknowledgments
 Django Documentation
 
 Django Channels Documentation
 
-Render Deployment Guides
+Vercel Documentation
 
 All contributors and testers
 

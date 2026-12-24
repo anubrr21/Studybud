@@ -1,17 +1,24 @@
+import asyncio
 import json
+import uuid
+from datetime import timedelta
 from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
 from django.apps import apps
 from django.utils import timezone
 from django.contrib.auth import get_user_model
-from collections import defaultdict
 
-# Online users tracking
-online_users = defaultdict(set)  # {chat_id: set of user_ids}
+from . import presence
+
+ROOM_REACTIONS = ['👍', '❤️', '😂', '🔥', '🎯', '🤔']
 
 class ChatConsumer(AsyncWebsocketConsumer):
 
     async def connect(self):
+        self.user = self.scope['user']
+        if not self.user.is_authenticated:
+            await self.close()
+            return
         self.room_id = self.scope['url_route']['kwargs']['room_id']
         self.room_group_name = f'room_{self.room_id}'
 
@@ -22,11 +29,20 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         await self.accept()
         
-        # Send current participants list and pinned messages to the newly connected user
         await self.send_pinned_messages()
         await self.send_participants_update()
+        self.space, self.link = f'room{self.room_id}', uuid.uuid4().hex[:12]
+        await presence.join(self.space, self.user.id, self.link)
+        self.staying = asyncio.ensure_future(presence.stay(self.space, self.user.id, self.link))
+        await self.send_presence()
 
     async def disconnect(self, close_code):
+        if not hasattr(self, 'room_group_name'):
+            return
+        if hasattr(self, 'staying'):
+            self.staying.cancel()
+            await presence.leave(self.space, self.user.id, self.link)
+            await self.send_presence()
         await self.channel_layer.group_discard(
             self.room_group_name,
             self.channel_name
@@ -36,11 +52,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
         data = json.loads(text_data)
         user = self.scope["user"]
         
-        # Handle different message types
         message_type = data.get('type', 'message')
         
         if message_type == 'message':
-            message_text = data['message']
+            message_text = str(data.get('message', '')).strip()[:4000]
+            if not message_text:
+                return
             parent_id = data.get('parent_id')
             message = await self.save_message(user, message_text, parent_id)
 
@@ -52,7 +69,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'body': message.parent_message.body[:50] + ('...' if len(message.parent_message.body) > 50 else '')
                 }
             
-            # Send the new message to everyone
             await self.channel_layer.group_send(
                 self.room_group_name,
                 {
@@ -69,15 +85,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 }
             )
             
-            # Send updated participants list to everyone
             await self.send_participants_update()
+            await self.channel_layer.group_send('live', {'type': 'event', 'payload': {
+                't': 'room', 'id': int(self.room_id), 'by': user.username}})
             
         elif message_type == 'pin_message':
             message_id = data['message_id']
             success = await self.pin_message(user, message_id)
             if success:
                 await self.send_pinned_messages()
-                # Also send a message update to refresh the pin icon
                 await self.channel_layer.group_send(
                     self.room_group_name,
                     {
@@ -92,7 +108,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             success = await self.unpin_message(user, message_id)
             if success:
                 await self.send_pinned_messages()
-                # Also send a message update to refresh the pin icon
                 await self.channel_layer.group_send(
                     self.room_group_name,
                     {
@@ -102,8 +117,98 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     }
                 )
     
+        elif message_type == 'typing':
+            await self.to_room('typing', user_id=user.id, username=user.username,
+                               is_typing=bool(data.get('is_typing')))
+
+        elif message_type == 'react':
+            reactions = await self.toggle_reaction(user, data.get('message_id'), data.get('reaction'))
+            if reactions is not None:
+                await self.to_room('reactions', message_id=data['message_id'], reactions=reactions)
+
+        elif message_type == 'edit':
+            body = await self.edit_message(user, data.get('message_id'), data.get('body'))
+            if body:
+                await self.to_room('edited', message_id=data['message_id'], body=body)
+
+        elif message_type == 'delete':
+            if await self.delete_message(user, data.get('message_id')):
+                await self.to_room('deleted', message_id=data['message_id'])
+                await self.send_pinned_messages()
+
+        elif message_type in ('focus_start', 'focus_stop'):
+            minutes = data.get('minutes') if message_type == 'focus_start' else 0
+            state = await self.set_focus(user, minutes)
+            if state is not False:
+                await self.to_room('focus', focus=state)
+
+    async def to_room(self, kind, **payload):
+        await self.channel_layer.group_send(
+            self.room_group_name, {'type': 'relay', 'payload': {'type': kind, **payload}})
+
+    async def relay(self, event):
+        await self.send(text_data=json.dumps(event['payload']))
+
+    async def send_presence(self):
+        await self.to_room('presence', online=list(await presence.people(self.space)))
+
+    @database_sync_to_async
+    def toggle_reaction(self, user, message_id, reaction):
+        Message = apps.get_model('base', 'Message')
+        message = Message.objects.filter(id=message_id, room_id=self.room_id).first()
+        if not message or reaction not in ROOM_REACTIONS:
+            return None
+        reactions = message.reactions or {}
+        people = reactions.get(reaction, [])
+        if user.id in people:
+            people.remove(user.id)
+        else:
+            people.append(user.id)
+        if people:
+            reactions[reaction] = people
+        else:
+            reactions.pop(reaction, None)
+        Message.objects.filter(id=message.id).update(reactions=reactions)
+        return reactions
+
+    @database_sync_to_async
+    def edit_message(self, user, message_id, body):
+        Message = apps.get_model('base', 'Message')
+        body = str(body or '').strip()[:4000]
+        changed = body and Message.objects.filter(
+            id=message_id, room_id=self.room_id, user=user).update(body=body)
+        return body if changed else None
+
+    @database_sync_to_async
+    def delete_message(self, user, message_id):
+        Message = apps.get_model('base', 'Message')
+        deleted, _ = Message.objects.filter(
+            id=message_id, room_id=self.room_id, user=user).delete()
+        return bool(deleted)
+
+    @database_sync_to_async
+    def set_focus(self, user, minutes):
+        Room = apps.get_model('base', 'Room')
+        room = Room.objects.get(id=self.room_id)
+        running = room.focus_ends and room.focus_ends > timezone.now()
+        if minutes:
+            try:
+                minutes = int(minutes)
+            except (TypeError, ValueError):
+                return False
+            if running or not 5 <= minutes <= 120:
+                return False
+            ends = timezone.now() + timedelta(minutes=minutes)
+            Room.objects.filter(id=room.id).update(
+                focus_ends=ends, focus_minutes=minutes, focus_by=user)
+            return {'ends': ends.isoformat(), 'minutes': minutes,
+                    'by': user.username, 'by_id': user.id}
+        if user.id not in (room.focus_by_id, room.host_id):
+            return False
+        Room.objects.filter(id=room.id).update(focus_ends=None)
+        return None
+
     async def pin_status_update(self, event):
-        """Send pin status update to WebSocket"""
         await self.send(text_data=json.dumps({
             'type': 'pin_status_update',
             'message_id': event['message_id'],
@@ -126,7 +231,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         }))
 
     async def send_participants_update(self):
-        """Send updated participants list to all users in the room"""
         participants_data = await self.get_room_participants()
         
         await self.channel_layer.group_send(
@@ -139,7 +243,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         )
 
     async def participants_update(self, event):
-        """Send participants update to WebSocket"""
         await self.send(text_data=json.dumps({
             'type': 'participants_update',
             'participants': event['participants'],
@@ -147,7 +250,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         }))
 
     async def send_pinned_messages(self):
-        """Send pinned messages to all users"""
         pinned_data = await self.get_pinned_messages()
         
         await self.channel_layer.group_send(
@@ -160,7 +262,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         )
 
     async def pinned_messages_update(self, event):
-        """Send pinned messages update to WebSocket"""
         await self.send(text_data=json.dumps({
             'type': 'pinned_messages_update',
             'pinned_messages': event['pinned_messages'],
@@ -169,19 +270,16 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def get_room_participants(self):
-        """Get all participants who have sent messages in this room"""
         Room = apps.get_model('base', 'Room')
         Message = apps.get_model('base', 'Message')
         User = get_user_model()
         
         room = Room.objects.get(id=self.room_id)
         
-        # Get unique users who have sent messages in this room
         message_users = Message.objects.filter(room=room).values_list('user', flat=True).distinct()
         
-        # Get all participants (message senders + host)
         user_ids = set(message_users)
-        user_ids.add(room.host.id)  # Always include the host
+        user_ids.add(room.host.id)
         
         users = User.objects.filter(id__in=user_ids)
         
@@ -200,7 +298,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def get_pinned_messages(self):
-        """Get all pinned messages in this room"""
         Room = apps.get_model('base', 'Room')
         Message = apps.get_model('base', 'Message')
         
@@ -225,19 +322,16 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def pin_message(self, user, message_id):
-        """Pin a message (max 3)"""
         Message = apps.get_model('base', 'Message')
         Room = apps.get_model('base', 'Room')
         
         try:
-            message = Message.objects.get(id=message_id)
+            message = Message.objects.get(id=message_id, room_id=self.room_id)
             room = Room.objects.get(id=self.room_id)
             
-            # Check if already pinned
             if message.is_pinned:
                 return False
             
-            # Check current pinned count
             pinned_count = Message.objects.filter(room=room, is_pinned=True).count()
             if pinned_count >= 3:
                 return False
@@ -247,7 +341,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             message.pinned_by = user
             message.save()
             
-            # Also add to room's pinned_messages
             if hasattr(room, 'pinned_messages'):
                 room.pinned_messages.add(message)
             
@@ -258,12 +351,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def unpin_message(self, user, message_id):
-        """Unpin a message"""
         Message = apps.get_model('base', 'Message')
         Room = apps.get_model('base', 'Room')
         
         try:
-            message = Message.objects.get(id=message_id)
+            message = Message.objects.get(id=message_id, room_id=self.room_id)
             room = Room.objects.get(id=self.room_id)
             
             message.is_pinned = False
@@ -271,7 +363,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             message.pinned_by = None
             message.save()
             
-            # Remove from room's pinned_messages
             if hasattr(room, 'pinned_messages'):
                 room.pinned_messages.remove(message)
             
@@ -291,7 +382,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         parent_message = None
         if parent_id:
             try:
-                parent_message = Message.objects.get(id=parent_id)
+                parent_message = Message.objects.get(id=parent_id, room_id=self.room_id)
             except Message.DoesNotExist:
                 parent_message = None
 
@@ -302,16 +393,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
             parent_message=parent_message
         )
 
-        # Update reply count on parent message
         if parent_message:
             parent_message.reply_count = parent_message.replies.count()
             parent_message.save()
 
-        # Add user to room participants if field exists
         if hasattr(room, 'participants'):
             room.participants.add(user)
 
-        # 🔔 CREATE COMMENT NOTIFICATION
         if room.host != user:
             Notification.objects.create(
                 user=room.host,
@@ -322,367 +410,3 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
 
         return message
-
-
-class PersonalChatConsumer(AsyncWebsocketConsumer):
-    async def connect(self):
-        self.chat_id = self.scope['url_route']['kwargs']['chat_id']
-        self.user = self.scope['user']
-        
-        if not self.user.is_authenticated:
-            await self.close()
-            return
-        
-        # Check if user is participant in this chat
-        if not await self.is_participant():
-            await self.close()
-            return
-        
-        self.chat_group_name = f'personal_chat_{self.chat_id}'
-        
-        await self.channel_layer.group_add(
-            self.chat_group_name,
-            self.channel_name
-        )
-        
-        await self.accept()
-        
-        # Add user to online users
-        online_users[self.chat_id].add(self.user.id)
-        
-        # Send online status to all participants with the full list
-        await self.channel_layer.group_send(
-            self.chat_group_name,
-            {
-                'type': 'user_online',
-                'user_id': self.user.id,
-                'username': self.user.username,
-                'online_users': list(online_users[self.chat_id])
-            }
-        )
-        
-        # Mark messages as delivered
-        await self.mark_messages_delivered()
-    
-    async def disconnect(self, close_code):
-        if hasattr(self, 'chat_group_name'):
-            # Remove user from online users
-            if hasattr(self, 'chat_id') and self.user.id in online_users[self.chat_id]:
-                online_users[self.chat_id].remove(self.user.id)
-                
-                # Send offline status with updated online users list
-                await self.channel_layer.group_send(
-                    self.chat_group_name,
-                    {
-                        'type': 'user_offline',
-                        'user_id': self.user.id,
-                        'username': self.user.username,
-                        'online_users': list(online_users[self.chat_id])
-                    }
-                )
-            
-            await self.channel_layer.group_discard(
-                self.chat_group_name,
-                self.channel_name
-            )
-    
-    async def receive(self, text_data):
-        data = json.loads(text_data)
-        message_type = data.get('type', 'message')
-        
-        if message_type == 'message':
-            # Send message
-            message = await self.save_message(
-                data['content'],
-                parent_id=data.get('parent_id')
-            )
-            
-            await self.channel_layer.group_send(
-                self.chat_group_name,
-                {
-                    'type': 'chat_message',
-                    'message_id': message.id,
-                    'sender_id': message.sender.id,
-                    'sender_username': message.sender.username,
-                    'sender_avatar': message.sender.avatar_url,
-                    'content': message.content,
-                    'message_type': message.message_type,
-                    'file_url': message.file.url if hasattr(message, 'file') and message.file else None,
-                    'file_name': message.file_name if hasattr(message, 'file_name') else None,
-                    'file_size': message.file_size if hasattr(message, 'file_size') else None,
-                    'parent_id': message.parent_message.id if message.parent_message else None,
-                    'created': message.created.isoformat()
-                }
-            )
-            
-        elif message_type == 'typing':
-            await self.channel_layer.group_send(
-                self.chat_group_name,
-                {
-                    'type': 'user_typing',
-                    'user_id': self.user.id,
-                    'username': self.user.username,
-                    'is_typing': data['is_typing']
-                }
-            )
-            
-        elif message_type == 'read':
-            await self.mark_message_read(data['message_id'])
-            
-            await self.channel_layer.group_send(
-                self.chat_group_name,
-                {
-                    'type': 'message_read',
-                    'message_id': data['message_id'],
-                    'user_id': self.user.id
-                }
-            )
-            
-        elif message_type == 'reaction':
-            if data['action'] == 'add':
-                success = await self.add_reaction(data['message_id'], data['reaction'])
-            else:
-                success = await self.remove_reaction(data['message_id'], data['reaction'])
-            
-            if success:
-                await self.channel_layer.group_send(
-                    self.chat_group_name,
-                    {
-                        'type': 'message_reaction',
-                        'message_id': data['message_id'],
-                        'user_id': self.user.id,
-                        'reaction': data['reaction'],
-                        'action': data['action']
-                    }
-                )
-            
-        elif message_type == 'pin':
-            await self.pin_message(data['message_id'])
-            
-            await self.channel_layer.group_send(
-                self.chat_group_name,
-                {
-                    'type': 'message_pinned',
-                    'message_id': data['message_id'],
-                    'is_pinned': True
-                }
-            )
-            
-        elif message_type == 'unpin':
-            await self.unpin_message(data['message_id'])
-            
-            await self.channel_layer.group_send(
-                self.chat_group_name,
-                {
-                    'type': 'message_pinned',
-                    'message_id': data['message_id'],
-                    'is_pinned': False
-                }
-            )
-            
-        elif message_type == 'delete':
-            delete_for = data.get('delete_for', 'everyone')
-            await self.delete_message(data['message_id'], delete_for)
-            
-            await self.channel_layer.group_send(
-                self.chat_group_name,
-                {
-                    'type': 'message_deleted',
-                    'message_id': data['message_id'],
-                    'deleted_for': delete_for,
-                    'user_id': self.user.id
-                }
-            )
-    
-    async def chat_message(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'new_message',
-            'message_id': event['message_id'],
-            'sender_id': event['sender_id'],
-            'sender_username': event['sender_username'],
-            'sender_avatar': event['sender_avatar'],
-            'content': event['content'],
-            'message_type': event.get('message_type', 'text'),
-            'file_url': event.get('file_url'),
-            'file_name': event.get('file_name'),
-            'file_size': event.get('file_size'),
-            'parent_id': event.get('parent_id'),
-            'created': event['created']
-        }))
-    
-    async def user_typing(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'typing',
-            'user_id': event['user_id'],
-            'username': event['username'],
-            'is_typing': event['is_typing']
-        }))
-    
-    async def user_online(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'user_online',
-            'user_id': event['user_id'],
-            'username': event['username'],
-            'online_users': event.get('online_users', [])
-        }))
-    
-    async def user_offline(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'user_offline',
-            'user_id': event['user_id'],
-            'username': event['username'],
-            'online_users': event.get('online_users', [])
-        }))
-    
-    async def message_read(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'message_read',
-            'message_id': event['message_id'],
-            'user_id': event['user_id']
-        }))
-    
-    async def message_reaction(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'message_reaction',
-            'message_id': event['message_id'],
-            'user_id': event['user_id'],
-            'reaction': event['reaction'],
-            'action': event['action']
-        }))
-    
-    async def message_pinned(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'message_pinned',
-            'message_id': event['message_id'],
-            'is_pinned': event['is_pinned']
-        }))
-    
-    async def message_deleted(self, event):
-        await self.send(text_data=json.dumps({
-            'type': 'message_deleted',
-            'message_id': event['message_id'],
-            'deleted_for': event['deleted_for'],
-            'user_id': event['user_id']
-        }))
-    
-    @database_sync_to_async
-    def is_participant(self):
-        Chat = apps.get_model('base', 'Chat')
-        try:
-            chat = Chat.objects.get(id=self.chat_id)
-            return self.user in chat.participants.all()
-        except Chat.DoesNotExist:
-            return False
-    
-    @database_sync_to_async
-    def save_message(self, content, parent_id=None):
-        Chat = apps.get_model('base', 'Chat')
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        ChatParticipant = apps.get_model('base', 'ChatParticipant')
-        
-        chat = Chat.objects.get(id=self.chat_id)
-        
-        parent_message = None
-        if parent_id:
-            try:
-                parent_message = ChatMessage.objects.get(id=parent_id)
-            except ChatMessage.DoesNotExist:
-                pass
-        
-        message = ChatMessage.objects.create(
-            chat=chat,
-            sender=self.user,
-            content=content,
-            parent_message=parent_message
-        )
-        
-        # Update chat's updated time
-        chat.save()
-        
-        # Mark as delivered to other participants
-        other_participants = chat.participants.exclude(id=self.user.id)
-        for participant in other_participants:
-            message.delivered_to.add(participant)
-        
-        return message
-    
-    @database_sync_to_async
-    def mark_messages_delivered(self):
-        Chat = apps.get_model('base', 'Chat')
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        
-        chat = Chat.objects.get(id=self.chat_id)
-        unread_messages = chat.messages.exclude(sender=self.user).exclude(delivered_to=self.user)
-        
-        for message in unread_messages:
-            message.delivered_to.add(self.user)
-    
-    @database_sync_to_async
-    def mark_message_read(self, message_id):
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        ChatParticipant = apps.get_model('base', 'ChatParticipant')
-        
-        message = ChatMessage.objects.get(id=message_id)
-        message.read_by.add(self.user)
-        
-        # Update last read message for participant
-        participant_info, _ = ChatParticipant.objects.get_or_create(
-            chat=message.chat,
-            user=self.user
-        )
-        participant_info.last_read_message = message
-        participant_info.save()
-    
-    @database_sync_to_async
-    def add_reaction(self, message_id, reaction):
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        try:
-            message = ChatMessage.objects.get(id=message_id)
-            message.add_reaction(self.user, reaction)
-            return True
-        except Exception as e:
-            print(f"Error adding reaction: {e}")
-            return False
-    
-    @database_sync_to_async
-    def remove_reaction(self, message_id, reaction):
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        try:
-            message = ChatMessage.objects.get(id=message_id)
-            message.remove_reaction(self.user, reaction)
-            return True
-        except Exception as e:
-            print(f"Error removing reaction: {e}")
-            return False
-    
-    @database_sync_to_async
-    def pin_message(self, message_id):
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        message = ChatMessage.objects.get(id=message_id)
-        message.is_pinned = True
-        message.pinned_at = timezone.now()
-        message.save()
-    
-    @database_sync_to_async
-    def unpin_message(self, message_id):
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        message = ChatMessage.objects.get(id=message_id)
-        message.is_pinned = False
-        message.pinned_at = None
-        message.save()
-    
-    @database_sync_to_async
-    def delete_message(self, message_id, delete_for):
-        ChatMessage = apps.get_model('base', 'ChatMessage')
-        message = ChatMessage.objects.get(id=message_id)
-        
-        if message.sender != self.user:
-            return
-        
-        if delete_for == 'everyone':
-            message.deleted_for_everyone = True
-            message.deleted_at = timezone.now()
-            message.save()
-        else:  # delete for me
-            message.deleted_for_sender = True
-            message.save()

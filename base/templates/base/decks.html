@@ -1,0 +1,18 @@
+{% extends 'main.html' %}
+{% block title %}Flashcards{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Flashcards</h1><p>{% if due_total %}{{ due_total }} card{{ due_total|pluralize }} ready to review.{% else %}Cards come back just before you would forget them.{% endif %}</p></div><button class="btn btn--main" data-dialog="newDeck">{% include 'i.html' with n='plus' %}New deck</button></div>
+  {% if mine %}<div class="decks">{% for d in mine %}<a class="deck" href="{% url 'deck' d.id %}"><span class="face"></span><h3>{{ d.title }}</h3><p class="muted small">{{ d.subject }}</p><footer><span>{{ d.total }} card{{ d.total|pluralize }}</span>{% if d.due %}<span class="tag">{{ d.due }} due</span>{% endif %}</footer></a>{% endfor %}</div>
+  {% else %}<div class="empty"><h3>No decks yet</h3><p>Paste in your notes, one card per line, and start reviewing.</p><button class="btn btn--main" data-dialog="newDeck">Make a deck</button></div>{% endif %}
+  {% if shared %}<h2 style="margin:56px 0 24px">Shared by other students</h2><div class="decks">{% for d in shared %}<a class="deck" href="{% url 'deck' d.id %}"><span class="face"></span><h3>{{ d.title }}</h3><p class="muted small">{{ d.subject }}</p><footer><span>{{ d.total }} card{{ d.total|pluralize }}</span><span>{{ d.user.username }}</span></footer></a>{% endfor %}</div>{% endif %}
+</main>
+<dialog class="sheet" id="newDeck" aria-labelledby="ndTitle"><div class="sheet-head"><h2 id="ndTitle">New deck</h2><button class="icon-btn" data-close aria-label="Close">{% include 'i.html' with n='x' %}</button></div>
+  <form class="sheet-body" method="POST">{% csrf_token %}
+    <div class="field"><label for="dTitle">Title</label><input id="dTitle" name="title" required maxlength="120"></div>
+    <div class="field"><label for="dSubject">Subject</label><input id="dSubject" name="subject" maxlength="100"></div>
+    {% include 'base/card_fields.html' with label='Cards' %}
+    <label class="switch" style="margin-bottom:22px">Let other students see and copy it <input type="checkbox" name="is_public"></label>
+    <div class="form__action"><button class="btn btn--main">Create deck</button></div>
+  </form></dialog>
+{% endblock %}

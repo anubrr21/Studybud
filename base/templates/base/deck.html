@@ -1,0 +1,18 @@
+{% extends 'main.html' %}
+{% block title %}{{ deck.title }}{% endblock %}
+{% block content %}
+<main class="container slim">
+  <div class="page-head"><div><h1>{{ deck.title }}</h1><p>{% if deck.subject %}{{ deck.subject }}, {% endif %}{{ cards|length }} card{{ cards|length|pluralize }}{% if not owner %}, by {{ deck.user.username }}{% elif deck.is_public %}, shared{% endif %}</p></div>
+    <div class="row wrap">
+      {% if owner and due %}<a class="btn btn--main" href="{% url 'deck-review' deck.id %}">{% include 'i.html' with n='play' %}Review {{ due }}</a>{% elif cards %}<a class="btn {% if not owner %}btn--quiet{% else %}btn--main{% endif %}" href="{% url 'deck-review' deck.id %}?all=1">Go through all</a>{% endif %}
+      {% if owner %}<div class="pop"><button class="icon-btn" data-pop aria-expanded="false" aria-label="Deck settings">{% include 'i.html' with n='gear' %}</button><div class="pop-panel narrow">
+        <form method="POST" action="{% url 'deck-action' deck.id 'share' %}">{% csrf_token %}<button class="pop-item">{% include 'i.html' with n='share' %}{% if deck.is_public %}Stop sharing{% else %}Share with everyone{% endif %}</button></form>
+        <form method="POST" action="{% url 'deck-action' deck.id 'delete' %}" onsubmit="return confirm('Delete this deck and its cards?')">{% csrf_token %}<button class="pop-item danger">{% include 'i.html' with n='trash' %}Delete deck</button></form></div></div>
+      {% else %}<form method="POST" action="{% url 'deck-action' deck.id 'copy' %}">{% csrf_token %}<button class="btn btn--main">{% include 'i.html' with n='copy' %}Copy to my decks</button></form>{% endif %}
+    </div></div>
+  {% if owner %}
+  <details class="panel" style="margin-bottom:24px" {% if not cards %}open{% endif %}><summary style="cursor:pointer;font-weight:600">Add cards</summary><form method="POST" style="margin-top:18px">{% csrf_token %}{% include 'base/card_fields.html' with label='Cards' %}<div class="form__action"><button class="btn btn--main">Add cards</button></div></form></details>
+  {% endif %}
+  {% for c in cards %}<div class="card-row"><b>{{ c.front }}</b><span>{{ c.back }}</span>{% if owner %}<form method="POST" action="{% url 'delete-card' c.id %}">{% csrf_token %}<button class="icon-btn" aria-label="Delete card {{ c.front }}">{% include 'i.html' with n='trash' %}</button></form>{% endif %}</div>{% endfor %}
+</main>
+{% endblock %}

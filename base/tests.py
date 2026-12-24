@@ -1,3 +1,387 @@
-from django.test import TestCase
+import json
+from datetime import timedelta
 
-# Create your tests here.
+from asgiref.sync import async_to_sync
+from channels.testing import WebsocketCommunicator
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+import tempfile
+
+from base import messaging, study
+from base.models import (Chat, ChatMessage, FlashDeck, Flashcard, Message, Room, StudyPlan,
+                         StudySession, Topic, User)
+
+
+def make_user(name):
+    return User.objects.create_user(
+        username=name, email=f'{name}@example.com', password='test-pass-123', email_verified=True)
+
+
+class Base(TestCase):
+    def setUp(self):
+        self.me, self.friend = make_user('asha'), make_user('ravi')
+        self.room = Room.objects.create(
+            host=self.me, topic=Topic.objects.create(name='Physics'), name='Optics')
+        self.client.force_login(self.me)
+
+
+class PageTests(Base):
+    def test_every_page_opens(self):
+        deck = FlashDeck.objects.create(user=self.me, title='Lenses')
+        card = Flashcard.objects.create(deck=deck, front='n', back='index')
+        chat = Chat.objects.create()
+        chat.participants.add(self.me, self.friend)
+        now = timezone.now()
+        plan = StudyPlan.objects.create(user=self.me, title='Read', subject='Physics', start_date=now,
+                                        end_date=now + timedelta(hours=1), estimated_hours=1)
+        Message.objects.create(room=self.room, user=self.friend, body='<script>alert(1)</script>')
+        pages = [reverse(n) for n in (
+            'home', 'all-rooms', 'topics', 'activity', 'create-room', 'update-user', 'focus', 'insights',
+            'decks', 'study-planner', 'create-study-plan', 'notifications', 'chats')]
+        pages += [reverse('room', args=[self.room.id]), reverse('user-profile', args=[self.friend.id]),
+                  reverse('update-room', args=[self.room.id]), reverse('delete-room', args=[self.room.id]),
+                  reverse('chat-detail', args=[chat.id]), reverse('deck', args=[deck.id]),
+                  reverse('deck-review', args=[deck.id]), f"{reverse('focus')}?plan={plan.id}",
+                  f"{reverse('create-study-plan')}?edit={plan.id}"]
+        for url in pages:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotContains(response, '<script>alert(1)')
+        self.assertTrue(card.pk)
+
+    def test_public_pages_open_signed_out(self):
+        self.client.logout()
+        for name in ('home', 'login', 'register', 'password_reset', 'password_reset_done', 'all-rooms'):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+
+
+class StudyTests(Base):
+    def test_focus_session_earns_a_point_a_minute(self):
+        data = self.client.post(reverse('log-focus'), {'minutes': 25, 'subject': 'Physics'}).json()
+        self.assertEqual(data['xp'], 25)
+        self.assertEqual(StudySession.objects.get(user=self.me).duration, 25)
+        self.assertEqual(study.streak(study.collect(self.me)['by_day']), 1)
+
+    def test_plan_is_created_edited_and_repeated(self):
+        day = timezone.localdate() + timedelta(days=1)
+        form = {'title': 'Waves', 'subject': 'Physics', 'start_date': day, 'start_time': '18:00',
+                'end_date': day, 'end_time': '19:30', 'recurrence': 'weekly', 'reminder': 0}
+        self.client.post(reverse('create-study-plan'), form)
+        self.assertEqual(StudyPlan.objects.count(), 4)
+        plan = StudyPlan.objects.order_by('start_date').first()
+        self.assertEqual((plan.duration_minutes, plan.reminder), (90, 0))
+        self.client.post(reverse('create-study-plan'), {**form, 'plan_id': plan.id, 'title': 'Sound'})
+        plan.refresh_from_db()
+        self.assertEqual((plan.title, StudyPlan.objects.count()), ('Sound', 4))
+        self.assertContains(self.client.get(f"{reverse('study-planner')}?date={day}"), 'Sound')
+
+    def test_other_people_cannot_touch_my_plan(self):
+        now = timezone.now()
+        plan = StudyPlan.objects.create(user=self.friend, title='Private', subject='X', start_date=now,
+                                        end_date=now + timedelta(hours=1), estimated_hours=1)
+        self.assertEqual(self.client.post(reverse('delete-study-plan', args=[plan.id])).status_code, 404)
+        self.assertEqual(self.client.post(reverse('mark-plan-complete', args=[plan.id])).status_code, 404)
+
+    def test_grading_moves_a_card_into_the_future(self):
+        deck = FlashDeck.objects.create(user=self.me, title='Lenses')
+        card = Flashcard.objects.create(deck=deck, front='a', back='b')
+        self.assertEqual(self.client.post(reverse('grade-card', args=[card.id]), {'grade': 2}).status_code, 200)
+        card.refresh_from_db()
+        self.assertGreater(card.due, timezone.localdate() if not hasattr(card.due, 'hour') else timezone.now())
+
+    def test_private_decks_stay_private(self):
+        deck = FlashDeck.objects.create(user=self.friend, title='Mine')
+        self.assertEqual(self.client.get(reverse('deck', args=[deck.id])).status_code, 404)
+
+
+class ChatFileTests(Base):
+    def test_files_open_only_for_the_two_people_in_the_chat(self):
+        chat = messaging.direct_chat(self.me, self.friend)
+        with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder):
+            message = ChatMessage.objects.create(
+                chat=chat, sender=self.friend, content='x', message_type='file',
+                file=SimpleUploadedFile('a.svg', b'<svg/>'), file_name='a.svg', file_type='image/svg+xml')
+            url = reverse('chat-file', args=[message.id])
+            response = self.client.get(url)
+            self.assertIn('attachment', response['Content-Disposition'])
+            response.close()
+            self.client.force_login(make_user('mallory'))
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+
+@override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
+class RoomSocketTests(TransactionTestCase):
+    def test_message_reaction_and_shared_timer(self):
+        host, guest = make_user('asha'), make_user('ravi')
+        room = Room.objects.create(host=host, topic=Topic.objects.create(name='Physics'), name='Optics')
+
+        async def talk():
+            from base.consumers import ChatConsumer
+            people = []
+            for user in (host, guest):
+                ws = WebsocketCommunicator(ChatConsumer.as_asgi(), f'/ws/room/{room.id}/')
+                ws.scope.update(user=user, url_route={'kwargs': {'room_id': str(room.id)}})
+                self.assertTrue((await ws.connect())[0])
+                people.append(ws)
+            one, two = people
+
+            async def wait_for(ws, kind):
+                while True:
+                    data = json.loads(await ws.receive_from(timeout=5))
+                    if data['type'] == kind:
+                        return data
+
+            await one.send_json_to({'type': 'message', 'message': 'hello'})
+            sent = await wait_for(two, 'new_message')
+            self.assertEqual(sent['message'], 'hello')
+            await two.send_json_to({'type': 'react', 'message_id': sent['message_id'], 'reaction': '🔥'})
+            self.assertEqual((await wait_for(one, 'reactions'))['reactions'], {'🔥': [guest.id]})
+            await two.send_json_to({'type': 'edit', 'message_id': sent['message_id'], 'body': 'changed'})
+            await two.send_json_to({'type': 'focus_start', 'minutes': 25})
+            self.assertEqual((await wait_for(one, 'focus'))['focus']['minutes'], 25)
+            for ws in people:
+                await ws.disconnect()
+
+        async_to_sync(talk)()
+        self.assertEqual(Message.objects.get().body, 'hello')
+
+
+class MessagingTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.third = make_user('kabir')
+        self.chat = messaging.direct_chat(self.me, self.friend)
+
+    def group(self):
+        return messaging.create_group(self.me, 'Midsem crew', [self.friend.id])
+
+    def test_starting_a_chat_twice_opens_the_same_one(self):
+        self.assertEqual(messaging.direct_chat(self.friend, self.me).id, self.chat.id)
+        self.group()
+        self.assertEqual(messaging.direct_chat(self.friend, self.me).id, self.chat.id)
+
+    def test_unread_ticks_and_mark_unread(self):
+        for text in ('one', 'two'):
+            messaging.send(self.friend, self.chat.id, text)
+        self.assertEqual(messaging.unread_counts(self.me), {self.chat.id: 2})
+        self.assertEqual(self.client.get(reverse('unread-chats-count')).json()['unread_chats_count'], 1)
+        messaging.receipt(self.me, self.chat.id, read=True)
+        self.assertEqual(messaging.unread_counts(self.me), {})
+        messaging.settings(self.me, self.chat.id, {'unread': '1'})
+        self.assertEqual(messaging.unread_counts(self.me), {self.chat.id: 1})
+
+    def test_outsiders_are_refused(self):
+        m = messaging.send(self.me, self.chat.id, 'private')
+        for act in (lambda: messaging.send(self.third, self.chat.id, 'hi'),
+                    lambda: messaging.history(self.third, self.chat.id),
+                    lambda: messaging.react(self.third, m.id, '🔥'),
+                    lambda: messaging.forward(self.third, m.id, []),
+                    lambda: messaging.edit(self.friend, m.id, 'changed'),
+                    lambda: messaging.delete(self.friend, m.id, everyone=True)):
+            self.assertRaises(messaging.Refused, act)
+        self.assertEqual(messaging.search(self.third, 'private'), [])
+
+    def test_delete_for_me_and_for_everyone(self):
+        m = messaging.send(self.friend, self.chat.id, 'oops')
+        messaging.delete(self.me, m.id)
+        self.assertEqual(messaging.history(self.me, self.chat.id)['messages'], [])
+        self.assertEqual(len(messaging.history(self.friend, self.chat.id)['messages']), 1)
+        messaging.delete(self.friend, m.id, everyone=True)
+        left = messaging.history(self.friend, self.chat.id)['messages'][0]
+        self.assertTrue(left['gone'])
+        self.assertEqual(ChatMessage.objects.get(id=m.id).content, '')
+
+    def test_new_members_see_only_later_messages(self):
+        group = self.group()
+        old = messaging.send(self.me, group.id, 'before')
+        messaging.group_action(self.me, group.id, 'add', people=[self.third.id])
+        messaging.send(self.me, group.id, 'after')
+        texts = [m['body'] for m in messaging.history(self.third, group.id)['messages']]
+        self.assertIn('after', texts)
+        self.assertNotIn('before', texts)
+        self.assertRaises(messaging.Refused, messaging.react, self.third, old.id, '🔥')
+
+    def test_group_rules(self):
+        group = self.group()
+        for action in ('edit', 'add', 'link', 'remove', 'admin'):
+            self.assertRaises(messaging.Refused, messaging.group_action, self.friend, group.id, action,
+                              person=self.me.id, name='x')
+        token = group.invite
+        messaging.join(self.third, token)
+        self.assertEqual(group.participants.count(), 3)
+        messaging.group_action(self.me, group.id, 'link')
+        self.assertRaises(messaging.Refused, messaging.join, make_user('late'), token)
+        messaging.group_action(self.me, group.id, 'leave')
+        self.assertEqual(group.admins.count(), 1)
+        self.assertRaises(messaging.Refused, messaging.send, self.me, group.id, 'still here?')
+
+    def test_poll_votes(self):
+        poll = messaging.send_poll(self.me, self.chat.id, 'When?', ['8 pm', '9 pm'])
+        messaging.vote(self.friend, poll.id, 0)
+        messaging.vote(self.friend, poll.id, 1)
+        poll.refresh_from_db()
+        self.assertEqual(poll.data['votes'], {str(self.friend.id): [1]})
+        self.assertRaises(messaging.Refused, messaging.vote, self.friend, poll.id, 9)
+        self.assertRaises(messaging.Refused, messaging.send_poll, self.me, self.chat.id, 'When?', ['same', 'same'])
+
+    def test_voice_upload(self):
+        with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder):
+            r = self.client.post(reverse('upload-chat-file', args=[self.chat.id]), {
+                'file': SimpleUploadedFile('v.webm', b'x', content_type='audio/webm;codecs=opus'),
+                'voice': '1', 'seconds': '4', 'peaks': '10,90,40'})
+            m = ChatMessage.objects.get(id=r.json()['id'])
+            self.assertEqual((m.message_type, m.data), ('voice', {'seconds': 4, 'peaks': [10, 90, 40]}))
+            response = self.client.get(reverse('chat-file', args=[m.id]))
+            self.assertEqual(response['Content-Type'], 'audio/webm')
+            response.close()
+
+    def test_large_files_go_straight_to_storage_once(self):
+        from unittest.mock import patch
+        from base.storage import BlobStorage
+        store = BlobStorage()
+        start, done = (reverse(n, args=[self.chat.id]) for n in ('start-chat-upload', 'upload-chat-file'))
+        with patch('base.chat_views.default_storage', store), \
+                patch.object(BlobStorage, 'upload_link', return_value={'url': 'u', 'headers': {}}) as link, \
+                patch.object(BlobStorage, 'size', return_value=30_000_000):
+            r = self.client.post(start, {'name': 'My clip \u2728.MOV', 'size': 30_000_000, 'type': 'video/quicktime'}).json()
+            self.assertRegex(link.call_args.args[0], r'^chat_files/[0-9a-f]{32}-my-clip\.mov$')
+            ids = {self.client.post(done, {'ticket': r['ticket'], 'caption': 'hi'}).json()['id'] for _ in range(2)}
+            self.assertEqual(len(ids), 1)
+            m = ChatMessage.objects.get(id=ids.pop())
+            self.assertEqual((m.file_name, m.file_size, m.file_type), ('My clip \u2728.MOV', 30_000_000, 'video/quicktime'))
+            self.assertEqual(self.client.post(start, {'name': 'a', 'size': 10 ** 9}).status_code, 400)
+            self.client.force_login(make_user('mallory'))
+            self.assertEqual(self.client.post(done, {'ticket': r['ticket']}).status_code, 400)
+            self.assertEqual(self.client.post(start, {'name': 'a', 'size': 5}).status_code, 400)
+
+    def test_pages_and_json(self):
+        group = self.group()
+        messaging.send(self.friend, group.id, '</script><script>alert(1)</script>')
+        page = self.client.get(reverse('chat-detail', args=[group.id]))
+        self.assertNotContains(page, '<script>alert(1)')
+        for name in ('chat-row', 'chat-history', 'chat-extras'):
+            self.assertEqual(self.client.get(reverse(name, args=[group.id])).status_code, 200, name)
+        self.client.force_login(self.third)
+        self.assertRedirects(self.client.get(reverse('chat-detail', args=[group.id])), reverse('chats'))
+        self.assertEqual(self.client.get(reverse('chat-history', args=[group.id])).status_code, 400)
+        self.assertContains(self.client.get(reverse('join-group', args=[group.invite])), 'Midsem crew')
+        self.assertContains(self.client.get(reverse('join-group', args=['nope'])), 'no longer works')
+
+
+class ArrivalAndInsightTests(Base):
+    def test_login_moves_to_a_new_place_once(self):
+        self.client.logout()
+        self.client.post(reverse('login'), {'email': self.me.email, 'password': 'test-pass-123'})
+        self.assertContains(self.client.get(reverse('home')), 'data-arriving')
+        self.assertNotContains(self.client.get(reverse('home')), 'data-arriving')
+
+    def test_goal_and_hours(self):
+        start = timezone.localtime().replace(hour=9, minute=30) - timedelta(days=1)
+        StudySession.objects.create(user=self.me, subject='Physics', start_time=start, duration=60)
+        rhythm = study.rhythm(self.me, study.collect(self.me))
+        self.assertEqual([h['minutes'] for h in rhythm['hours']][9:11], [30, 30])
+        self.assertEqual(rhythm['best_part'], 'Morning')
+        self.assertEqual(self.client.post(reverse('set-goal'), {'hours': '0'}).status_code, 400)
+        self.client.post(reverse('set-goal'), {'hours': '7.5'})
+        self.me.refresh_from_db()
+        self.assertEqual(self.me.weekly_goal, 450)
+
+
+@override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
+class LiveSocketTests(TransactionTestCase):
+    def test_message_ticks_typing_and_presence(self):
+        a, b = make_user('asha'), make_user('ravi')
+        chat = messaging.direct_chat(a, b)
+
+        async def talk():
+            from base.live import LiveConsumer
+
+            async def enter(user):
+                ws = WebsocketCommunicator(LiveConsumer.as_asgi(), '/ws/live/')
+                ws.scope.update(user=user)
+                self.assertTrue((await ws.connect())[0])
+                return ws
+
+            async def wait_for(ws, kind, **match):
+                while True:
+                    data = json.loads(await ws.receive_from(timeout=5))
+                    if data['t'] == kind and all(data[k] == v for k, v in match.items()):
+                        return data
+
+            one, two = await enter(a), await enter(b)
+            self.assertTrue((await wait_for(one, 'presence', user=b.id))['on'])
+            await one.send_json_to({'t': 'send', 'chat': chat.id, 'body': 'hello', 'key': 'k1'})
+            self.assertEqual((await wait_for(one, 'msg'))['key'], 'k1')
+            got = (await wait_for(two, 'msg'))['m']
+            self.assertEqual(got['body'], 'hello')
+            await two.send_json_to({'t': 'read', 'chat': chat.id})
+            self.assertEqual((await wait_for(one, 'tick', user=b.id, read=got['id']))['read'], got['id'])
+            await two.send_json_to({'t': 'typing', 'chat': chat.id, 'on': True})
+            self.assertTrue((await wait_for(one, 'typing'))['on'])
+            await two.send_json_to({'t': 'edit', 'id': got['id'], 'body': 'changed'})
+            await wait_for(two, 'refused')
+            await two.disconnect()
+            self.assertFalse((await wait_for(one, 'presence', on=False))['on'])
+            await one.disconnect()
+
+        async_to_sync(talk)()
+        self.assertEqual(ChatMessage.objects.get().content, 'hello')
+
+
+class ProfilePictureTests(TestCase):
+    def save(self, mode, kind, **fields):
+        import io
+        from PIL import Image
+        self.user = User.objects.create_user(email=f'{mode}{kind}@example.test', username='pic', password='pass-word-9')
+        self.client.force_login(self.user)
+        picture = io.BytesIO()
+        Image.new(mode, (900, 500)).save(picture, kind)
+        self.response = self.client.post('/update-user/', {
+            'username': 'pic', 'email': self.user.email, 'bio': '', **fields,
+            'avatar_upload': SimpleUploadedFile(f'me.{kind.lower()}', picture.getvalue(), f'image/{kind.lower()}')})
+        self.user.refresh_from_db()
+
+    def test_every_common_picture_replaces_the_old_one(self):
+        for mode, kind in (('RGBA', 'PNG'), ('P', 'PNG'), ('LA', 'PNG'), ('RGBA', 'WEBP'), ('RGB', 'JPEG'), ('P', 'GIF')):
+            with self.subTest(mode=mode, kind=kind):
+                self.save(mode, kind)
+                self.assertEqual(self.response.status_code, 302)
+                self.assertTrue(self.user.avatar_url.startswith('data:image/jpeg'))
+
+    def test_a_broken_picture_is_reported(self):
+        user = User.objects.create_user(email='x@example.test', username='x', password='pass-word-9')
+        self.client.force_login(user)
+        r = self.client.post('/update-user/', {'username': 'x', 'email': user.email, 'bio': 'hi',
+                                               'avatar_upload': SimpleUploadedFile('me.png', b'not a picture', 'image/png')})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.context['form'].errors['avatar_upload'])
+
+
+class EmailTests(TestCase):
+    def test_emails_carry_the_code_and_link_and_escape_names(self):
+        from unittest.mock import patch
+        from base import emails
+        user = User.objects.create_user(email='m@example.test', username='<b>mo</b>', password='pass-word-9')
+        with patch.dict('os.environ', BREVO_API_KEY='test'), patch('base.emails.requests.post') as post:
+            post.return_value.status_code = 201
+            self.assertTrue(emails.send_verification_email(user, '402917')['success'])
+            sent = post.call_args.kwargs['json']
+            self.assertIn('402917', sent['subject'])
+            self.assertIn('402917', sent['htmlContent'])
+            self.assertIn('402917', sent['textContent'])
+            self.assertNotIn('<b>mo</b>', sent['htmlContent'])
+            emails.send_password_reset_email(user, 'https://x.test/reset/abc/')
+            sent = post.call_args.kwargs['json']
+            self.assertIn('href="https://x.test/reset/abc/"', sent['htmlContent'])
+
+    def test_a_pasted_code_with_spaces_works(self):
+        user = User.objects.create_user(email='n@example.test', username='n', password='pass-word-9')
+        user.email_verification_token = '402917'
+        user.save()
+        self.client.post(reverse('verify-email', args=[user.id]), {'verification_code': '40 29 17'})
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)

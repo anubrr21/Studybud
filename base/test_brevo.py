@@ -6,7 +6,6 @@ print("="*60)
 print("🔍 BREVO API STANDALONE TEST")
 print("="*60)
 
-# Try to get API key from environment
 api_key = os.environ.get('BREVO_SMTP_KEY')
 
 if not api_key:
@@ -24,7 +23,6 @@ print(f"   Starts with: {api_key[:20]}...")
 print(f"   Ends with: ...{api_key[-10:]}")
 print(f"   Format check: {'✅ Starts with xsmtpsib' if api_key.startswith('xsmtpsib') else '❌ Does NOT start with xsmtpsib'}")
 
-# Test 1: Get account info
 print("\n📡 Test 1: Getting account information...")
 headers = {
     "api-key": api_key.strip(),
@@ -47,7 +45,6 @@ try:
         print(f"❌ FAILED! Status code: {response.status_code}")
         print(f"   Response: {response.text}")
         
-        # Try to diagnose the issue
         if response.status_code == 401:
             print("\n🔍 DIAGNOSIS: 401 Unauthorized")
             print("   Possible reasons:")
@@ -60,7 +57,6 @@ except requests.exceptions.ConnectionError:
 except Exception as e:
     print(f"❌ Unexpected error: {e}")
 
-# Test 2: Try to send a test email (optional)
 print("\n📡 Test 2: Would you like to send a test email? (y/n)")
 choice = input().strip().lower()
 

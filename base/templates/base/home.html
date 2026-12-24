@@ -1,494 +1,86 @@
 {% extends 'main.html' %}
-
+{% block title %}{% if q %}Search: {{ q }}{% else %}StudyBuddy{% endif %}{% endblock %}
 {% block content %}
-<style>
-    /* Adjust Recent Activities box position */
-    .layout--3 > .container > div:last-child {
-        margin-top: 2rem;
-        align-self: flex-start;
-        width: 100%;
-    }
-    
-    /* Make Activities component broader */
-    .activities {
-        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
-        transition: transform 0.3s ease;
-        min-width: 300px;
-        max-height: 600px;
-        overflow-y: auto;
-        border-radius: 1.5rem;
-    }
-    
-    .activities:hover {
-        transform: translateY(-2px);
-    }
-    
-    /* Activities Header */
-    .activities__header {
-        position: sticky;
-        top: 0;
-        background: var(--color-dark);
-        z-index: 10;
-        padding: 1.5rem;
-        border-bottom: 2px solid var(--color-main);
-        border-radius: 1.5rem 1.5rem 0 0;
-    }
-    
-    /* Study Dashboard Styles - Full Width */
-    .study-dashboard {
-        margin-top: 3rem;
-        padding: 2rem;
-        background: linear-gradient(145deg, rgba(45,45,57,0.5) 0%, rgba(26,26,42,0.5) 100%);
-        border-radius: 2rem;
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(113,198,221,0.2);
-        width: 100%;
-        clear: both;
-        position: relative;
-        grid-column: 1 / -1;
-    }
-    
-    .dashboard-title {
-        color: var(--color-main);
-        font-size: 2.4rem;
-        margin-bottom: 2rem;
-        display: flex;
-        align-items: center;
-        gap: 1rem;
-        text-shadow: 0 0 20px rgba(113,198,221,0.3);
-    }
-    
-    .dashboard-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-        gap: 2rem;
-    }
-    
-    .dashboard-card {
-        background: linear-gradient(145deg, var(--color-dark) 0%, #2a2a38 100%);
-        border-radius: 1.5rem;
-        padding: 2rem;
-        box-shadow: 0 10px 20px rgba(0,0,0,0.3);
-        border: 1px solid rgba(113,198,221,0.2);
-        transition: all 0.3s ease;
-        position: relative;
-        overflow: hidden;
-        cursor: pointer;
-        text-decoration: none;
-        color: inherit;
-        display: block;
-    }
-    
-    .dashboard-card:hover {
-        transform: translateY(-5px);
-        border-color: var(--color-main);
-        box-shadow: 0 15px 30px rgba(113,198,221,0.2);
-    }
-    
-    .card-header {
-        display: flex;
-        align-items: center;
-        gap: 1rem;
-        margin-bottom: 1.5rem;
-    }
-    
-    .card-header h3 {
-        color: var(--color-light);
-        font-size: 1.8rem;
-        font-weight: 600;
-    }
-    
-    .card-header span {
-        font-size: 2.4rem;
-    }
-    
-    .plan-item {
-        padding: 1.2rem;
-        background: var(--color-dark-medium);
-        border-radius: 1rem;
-        margin-bottom: 1rem;
-        border-left: 4px solid var(--color-main);
-        transition: all 0.3s ease;
-    }
-    
-    .plan-item:hover {
-        transform: translateX(5px);
-        background: #3a3a4a;
-    }
-    
-    .plan-time {
-        color: var(--color-main);
-        font-size: 1.3rem;
-        font-weight: 600;
-        margin-bottom: 0.3rem;
-    }
-    
-    .plan-title {
-        color: var(--color-light);
-        font-size: 1.5rem;
-        font-weight: 600;
-        margin-bottom: 0.3rem;
-    }
-    
-    .plan-subject {
-        color: var(--color-light-gray);
-        font-size: 1.3rem;
-    }
-    
-    .stats-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 1.5rem;
-        margin-bottom: 1.5rem;
-    }
-    
-    .stat-item {
-        text-align: center;
-        padding: 1.5rem;
-        background: var(--color-dark-medium);
-        border-radius: 1rem;
-        border: 1px solid rgba(113,198,221,0.2);
-    }
-    
-    .stat-number {
-        font-size: 2.8rem;
-        font-weight: 800;
-        color: var(--color-main);
-        text-shadow: 0 0 15px rgba(113,198,221,0.5);
-        margin-bottom: 0.3rem;
-    }
-    
-    .stat-label {
-        color: var(--color-light-gray);
-        font-size: 1.3rem;
-    }
-    
-    .view-link {
-        color: var(--color-main);
-        text-decoration: none;
-        font-size: 1.4rem;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        transition: all 0.3s ease;
-        margin-top: 1rem;
-    }
-    
-    .view-link:hover {
-        gap: 1rem;
-        text-decoration: underline;
-    }
-    
-    .quick-add-btn {
-        width: 100%;
-        padding: 1.5rem;
-        background: linear-gradient(135deg, var(--color-main) 0%, #4fa3b8 100%);
-        color: var(--color-dark);
-        border: none;
-        border-radius: 1rem;
-        font-size: 1.6rem;
-        font-weight: 700;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 1rem;
-        border: 2px solid #ffffff;
-        text-decoration: none;
-    }
-    
-    .quick-add-btn:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 10px 20px rgba(113,198,221,0.4);
-    }
-    
-    /* Layout fixes - Full width bottom section */
-    .layout--3 .container {
-        display: grid;
-        grid-template-columns: 1fr 3fr 1.2fr;
-        gap: 2rem;
-        align-items: start;
-    }
-    
-    .roomList {
-        display: flex;
-        flex-direction: column;
-        grid-column: 2 / 3;
-    }
-    
-    .study-dashboard {
-        margin-top: 3rem;
-        width: 100%;
-        grid-column: 1 / -1;
-    }
-    
-    /* Mobile Responsive - Fixed */
-    @media (max-width: 1024px) {
-        .layout--3 .container {
-            grid-template-columns: 1fr 2fr 1fr;
-        }
-    }
-    
-    @media (max-width: 768px) {
-        .layout--3 .container {
-            grid-template-columns: 1fr;
-            gap: 1.5rem;
-        }
-        
-        .roomList {
-            grid-column: 1 / -1;
-        }
-        
-        .layout--3 .container > div:last-child {
-            grid-column: 1 / -1;
-            margin-top: 2rem;
-            width: 100%;
-        }
-        
-        /* Fix for mobile - ensure full width */
-        .container {
-            width: 100%;
-            padding: 1rem;
-        }
-        
-        .dashboard-grid {
-            grid-template-columns: 1fr;
-            gap: 1.5rem;
-        }
-        
-        .study-dashboard {
-            padding: 1.5rem;
-            margin-top: 2rem;
-            width: 100%;
-        }
-        
-        .dashboard-title {
-            font-size: 2rem;
-        }
-        
-        /* Fix activities on mobile */
-        .activities {
-            min-width: 100%;
-            max-height: 400px;
-        }
-        
-        /* Ensure no empty space on right */
-        .layout--3 .container > * {
-            width: 100%;
-        }
-    }
-    
-    /* Fix for very small screens */
-    @media (max-width: 480px) {
-        .dashboard-card {
-            padding: 1.5rem;
-        }
-        
-        .stat-number {
-            font-size: 2rem;
-        }
-        
-        .plan-item {
-            padding: 1rem;
-        }
-        
-        .plan-time {
-            font-size: 1.2rem;
-        }
-        
-        .plan-title {
-            font-size: 1.4rem;
-        }
-    }
-</style>
+<main class="container">
+  {% if welcome_message %}<ul id="djangoMessages" hidden><li class="success">{{ welcome_message }}</li></ul>{% endif %}
 
-<main class="layout layout--3">
-    <div class="container">
-        {% if welcome_message %}
-        <div class="welcome-message" data-type="{{ welcome_type }}" style="display: none;">{{ welcome_message }}</div>
+  {% if not q %}
+  <section class="hero">
+    <div class="hero-text">
+      {% if request.user.is_authenticated %}
+      <h1>{{ daypart }}, {{ request.user.username }}.</h1>
+      <p>{% if stats.current_streak %}You are on a {{ stats.current_streak }}-day streak. {% if stats.today_minutes %}{{ stats.today_minutes }} minutes in today.{% else %}One session today keeps it going.{% endif %}{% else %}Pick a room with its light on, or start a session of your own.{% endif %}</p>
+      <div class="row wrap"><a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Start focusing</a><a class="btn btn--quiet" href="{% url 'create-room' %}">Open a room</a></div>
+      {% else %}
+      <h1>Someone is always up studying.</h1>
+      <p>Join a room, start a shared timer, and get through the chapter with other students.</p>
+      <div class="row wrap"><a class="btn btn--main" href="{% url 'register' %}">Create an account</a><a class="btn btn--quiet" href="{% url 'all-rooms' %}">Browse rooms</a></div>
+      {% endif %}
+    </div>
+    {% include 'base/campus.html' %}
+  </section>
+
+  {% if request.user.is_authenticated %}
+  <section class="panel today reveal" aria-label="Your day">
+    <a href="{% url 'insights' %}" style="color:inherit">
+      <h2>Level {{ stats.level.level }}, {{ stats.level.name }}</h2>
+      <div class="meter"><i style="--v:{{ stats.level.percent }}"></i></div>
+      <p class="muted small num" style="margin-top:9px">{{ stats.level.to_next }} XP to level {{ stats.level.level|add:1 }}</p>
+    </a>
+    <div>
+      <h2>Today's plan</h2>
+      {% for plan in today_plans %}
+      <a class="today-plan {% if plan.status == 'completed' %}done{% endif %}" href="{% url 'study-planner' %}"><time>{{ plan.start_date|date:'g:i A' }}</time><span>{{ plan.title }}</span></a>
+      {% empty %}<p class="muted">Nothing planned. <a href="{% url 'create-study-plan' %}">Plan a session</a></p>{% endfor %}
+    </div>
+    <a href="{% url 'decks' %}" style="color:inherit">
+      <h2>Flashcards due</h2>
+      <p class="big-num" data-count="{{ cards_due }}">{{ cards_due }}</p>
+    </a>
+  </section>
+  {% else %}
+  <section class="reveal" style="margin-bottom:56px">
+    <div class="page-head"><div><h2>Pick where you study</h2><p>Eight places, each with its own weather. The whole site changes with you.</p></div></div>
+    <div class="places" data-places></div>
+  </section>
+  {% endif %}
+  {% endif %}
+
+  <div class="home-grid">
+    <section>
+      <div class="page-head" style="margin-bottom:18px">
+        <h2>{% if q %}Rooms matching "{{ q }}"{% else %}Rooms people are in{% endif %}</h2>
+        <a href="{% url 'all-rooms' %}">All {{ room_count }} rooms</a>
+      </div>
+      <div class="rooms">
+        {% include 'base/feed_component.html' %}
+        {% if not rooms %}
+        <div class="empty"><h3>{% if q %}No rooms match that{% else %}No rooms yet{% endif %}</h3><p>Open one and be the first light on.</p><a class="btn btn--main" href="{% url 'create-room' %}">Open a room</a></div>
         {% endif %}
-        
-        <!-- Topics Start -->
-        {% include 'base/topics_component.html' %}
-        <!-- Topics End -->
-
-        <!-- Room List Start -->
-        <div class="roomList">
-            <div class="mobile-menu">
-                <form action="{% url 'home' %}" method="GET" class="header__search">
-                    <label>
-                        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-                            <title>search</title>
-                            <path d="M32 30.586l-10.845-10.845c1.771-2.092 2.845-4.791 2.845-7.741 0-6.617-5.383-12-12-12s-12 5.383-12 12c0 6.617 5.383 12 12 12 2.949 0 5.649-1.074 7.741-2.845l10.845 10.845 1.414-1.414zM12 22c-5.514 0-10-4.486-10-10s4.486-10 10-10c5.514 0 10 4.486 10 10s-4.486 10-10 10z"></path>
-                        </svg>
-                        <input name="q" placeholder="Search for posts" />
-                    </label>
-                </form>
-                <div class="mobile-menuItems">
-                    <a class="btn btn--main btn--pill" href="{% url 'topics' %}">Browse Topics</a>
-                    <a class="btn btn--main btn--pill" href="{% url 'activity' %}">Recent Activities</a>
-                </div>
-            </div>
-            
-            <div class="roomList__header">
-                <div>
-                    <h2>Study Room</h2>
-                    <p>{{ room_count }} Rooms available</p>
-                </div>
-                <a class="btn btn--main" href="{% url 'create-room' %}">
-                    <svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-                        <title>add</title>
-                        <path d="M16.943 0.943h-1.885v14.115h-14.115v1.885h14.115v14.115h1.885v-14.115h14.115v-1.885h-14.115v-14.115z"></path>
-                    </svg>
-                    Create Room
-                </a>
-            </div>
-
-            <!-- Feed Component (Rooms List) -->
-            {% include 'base/feed_component.html' %}
-
-            <!-- View All Rooms Button -->
-            <div style="text-align:center; margin-top:3rem; margin-bottom:1rem; padding:1rem 0;">
-                <a href="{% url 'all-rooms' %}" 
-                   style="display:inline-flex; align-items:center; gap:1rem; padding:1.2rem 3rem; background:var(--color-main); color:var(--color-dark); border-radius:3rem; text-decoration:none; font-weight:bold; transition:all 0.3s ease; box-shadow:0 4px 10px rgba(113, 198, 221, 0.3);"
-                   onmouseover="this.style.opacity='0.9'; this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 15px rgba(113, 198, 221, 0.4)';"
-                   onmouseout="this.style.opacity='1'; this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 10px rgba(113, 198, 221, 0.3)';">
-                    <span>View All Rooms</span>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/>
-                    </svg>
-                </a>
-            </div>
-        </div>
-        <!-- Room List End -->
-
-        <!-- Activities Start - Made broader -->
-        <div style="width: 100%;">
-            {% include 'base/activity_component.html' %}
-        </div>
-        <!-- Activities End -->
-    </div>
-    
-    <!-- Study Dashboard Section - Now FULL WIDTH outside the grid but inside main -->
-    {% if request.user.is_authenticated %}
-    <div class="study-dashboard" style="margin-top: 0; width: 100%; max-width: 1400px; margin-left: auto; margin-right: auto; padding: 2rem;">
-        <h2 class="dashboard-title">
-            <span>📚</span> Today's Study Plan
-        </h2>
-        
-        <div class="dashboard-grid">
-            <!-- Today's Schedule Card - Clickable -->
-            <a href="{% url 'study-planner' %}" class="dashboard-card">
-                <div class="card-header">
-                    <span>⏰</span>
-                    <h3>Today's Schedule</h3>
-                </div>
-                <div id="today-plans-preview">
-                    <div class="loading-skeleton"></div>
-                </div>
-                <span class="view-link">
-                    View Full Planner →
-                </span>
-            </a>
-            
-            <!-- Study Stats Card - Clickable -->
-            <a href="{% url 'study-planner' %}" class="dashboard-card">
-                <div class="card-header">
-                    <span>📊</span>
-                    <h3>This Week</h3>
-                </div>
-                <div class="stats-grid">
-                    <div class="stat-item">
-                        <div class="stat-number" id="weekly-hours">0</div>
-                        <div class="stat-label">Hours</div>
-                    </div>
-                    <div class="stat-item">
-                        <div class="stat-number" id="weekly-plans">0</div>
-                        <div class="stat-label">Plans</div>
-                    </div>
-                </div>
-                <span class="view-link">
-                    View Stats →
-                </span>
-            </a>
-            
-            <!-- Quick Add Card - Clickable -->
-            <a href="{% url 'create-study-plan' %}" class="dashboard-card" style="padding: 2rem; background: linear-gradient(135deg, var(--color-main) 0%, #4fa3b8 100%);">
-                <div class="card-header">
-                    <span>➕</span>
-                    <h3 style="color: var(--color-dark);">Quick Add</h3>
-                </div>
-                <div style="text-align: center;">
-                    <span style="font-size: 4rem; display: block; margin: 1rem 0; color: var(--color-dark);">+</span>
-                    <span style="font-size: 1.6rem; color: var(--color-dark); font-weight: bold;">Create Study Plan</span>
-                </div>
-            </a>
-        </div>
-    </div>
-    {% endif %}
-    <!-- End Study Dashboard Section -->
+      </div>
+    </section>
+    <aside class="side">
+      <section><h2>Topics</h2>{% include 'base/topics_component.html' %}<p style="margin-top:12px"><a href="{% url 'topics' %}">All {{ topic_total }} topics</a></p></section>
+      {% if suggested_users %}
+      <section><h2>People to study with</h2><div class="stack">
+        {% for u in suggested_users %}<a class="person" href="{% url 'user-profile' u.id %}"><img class="av" src="{{ u.avatar_url }}" alt="">{{ u.username }}</a>{% endfor %}
+      </div></section>
+      {% endif %}
+      <section><h2>Latest messages</h2>{% include 'base/activity_component.html' %}<p style="margin-top:14px"><a href="{% url 'activity' %}">All activity</a></p></section>
+    </aside>
+  </div>
 </main>
-
-<script>
-// Load today's plans for the dashboard
-document.addEventListener('DOMContentLoaded', function() {
-    loadDashboardPlans();
-    loadWeeklyStats();
-    
-    // Check for browser notification permission
-    if (Notification.permission !== 'granted' && Notification.permission !== 'denied') {
-        Notification.requestPermission();
-    }
-});
-
-function loadDashboardPlans() {
-    fetch('/api/today-plans/')
-        .then(res => res.json())
-        .then(data => {
-            const container = document.getElementById('today-plans-preview');
-            if (data.plans && data.plans.length > 0) {
-                // Sort plans by start time to show most recent first
-                const sortedPlans = data.plans.sort((a, b) => {
-                    return new Date(a.start_time) - new Date(b.start_time);
-                });
-                
-                let html = '';
-                sortedPlans.slice(0, 3).forEach(plan => {
-                    html += `
-                        <div class="plan-item">
-                            <div class="plan-time">${plan.start_time}</div>
-                            <div class="plan-title">${plan.title}</div>
-                            <div class="plan-subject">${plan.subject}</div>
-                        </div>
-                    `;
-                });
-                container.innerHTML = html;
-            } else {
-                container.innerHTML = '<p style="color: var(--color-light-gray); padding: 1rem; text-align: center;">✨ No plans for today</p>';
-            }
-        })
-        .catch(error => {
-            console.error('Error loading plans:', error);
-            document.getElementById('today-plans-preview').innerHTML = '<p style="color: var(--color-light-gray); padding: 1rem; text-align: center;">⚠️ Could not load plans</p>';
-        });
-}
-
-function loadWeeklyStats() {
-    fetch('/api/weekly-stats/')
-        .then(res => res.json())
-        .then(data => {
-            document.getElementById('weekly-hours').textContent = data.total_hours || 0;
-            document.getElementById('weekly-plans').textContent = data.total_plans || 0;
-        })
-        .catch(error => {
-            console.error('Error loading stats:', error);
-        });
-}
-
-// Refresh stats every minute
-setInterval(loadWeeklyStats, 60000);
+{% endblock %}
+{% block scripts %}
+<script>  (() => {
+    const hands = () => { const d = new Date(), m = d.getMinutes() + d.getSeconds() / 60; $('#hourHand')?.setAttribute('transform', `rotate(${(d.getHours() % 12 + m / 60) * 30} 37 37)`); $('#minuteHand')?.setAttribute('transform', `rotate(${m * 6} 37 37)`); };
+    hands(); setInterval(hands, 5000);
+    Live.on('here', d => { const el = $('#here'); if (el) { el.hidden = false; el.textContent = d.n === 1 ? 'Just you here now' : `${d.n} people here now`; } });
+    Live.on('room', d => {
+      const w = $(`.win[data-room="${d.id}"]`); if (!w) return;
+      if (!w.classList.contains('lit')) { w.style.setProperty('--n', 0); w.classList.add('lit'); w.insertAdjacentHTML('afterbegin', '<svg class="head" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-reader"/></svg>'); $('#litCount').textContent = +$('#litCount').textContent + 1; }
+      const tip = document.createElement('span'); tip.className = 'win-tip now'; tip.textContent = `${d.by} sat down`; w.style.zIndex = 6; w.append(tip); setTimeout(() => { tip.remove(); w.style.zIndex = ''; }, 4500);
+    });
+  })();
 </script>
-
 {% endblock %}

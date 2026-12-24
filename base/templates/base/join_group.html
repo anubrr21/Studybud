@@ -1,0 +1,17 @@
+{% extends 'main.html' %}
+{% block title %}Join a group{% endblock %}
+{% block content %}
+<main class="layout__box" style="text-align:center"><div class="layout__body" style="padding-top:40px">
+  {% if chat %}
+  <span class="who-face arch xl" aria-hidden="true">{{ chat.name|slice:":1"|upper }}</span>
+  <h1 style="font-size:3.4rem;margin:18px 0 6px;overflow-wrap:anywhere">{{ chat.name }}</h1>
+  <p class="muted">Group, {{ count }} {{ count|pluralize:"person,people" }}</p>
+  {% if chat.about %}<p style="margin-top:12px">{{ chat.about }}</p>{% endif %}
+  <form method="post" class="row" style="justify-content:center;margin-top:26px">{% csrf_token %}<button class="btn btn--main">Join group</button><a class="btn btn--quiet" href="{% url 'chats' %}">Not now</a></form>
+  {% else %}
+  <h1 style="font-size:3.2rem">This invite no longer works</h1>
+  <p class="muted" style="margin:10px 0 22px">The link was reset or the group is gone. Ask someone in the group for a new one.</p>
+  <a class="btn btn--main" href="{% url 'chats' %}">Go to chats</a>
+  {% endif %}
+</div></main>
+{% endblock %}

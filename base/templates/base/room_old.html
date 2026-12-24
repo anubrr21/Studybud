@@ -10,10 +10,6 @@
  <div class="room-container">
     <div>
 
-    
-
-
-        
 <h1 style="color:red;">{{room.name}}</h1>
 <p>{{room.description}}</p>
 <div class="comment-wrapper">
@@ -30,7 +26,7 @@
     </div>
     {% endfor %}
 </div>
-{% if request.user.is_authenticated %} <!--only authenticated users can write a message in the rooms --> 
+{% if request.user.is_authenticated %} 
 <div class="commment-form">
     <form method="POST" action="">
         {% csrf_token %}

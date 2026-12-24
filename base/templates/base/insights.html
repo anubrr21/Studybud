@@ -1,0 +1,69 @@
+{% extends 'main.html' %}
+{% block title %}Insights{% endblock %}
+{% block content %}
+<main class="container">
+  <h1 class="sr">Insights</h1>
+  <section class="level-band">
+    <div class="big-num" data-count="{{ level.level }}">{{ level.level }}</div>
+    <div><h2>{{ level.name }}</h2><div class="meter"><i style="--v:{{ level.percent }}"></i></div><p class="muted num">{{ level.xp }} XP. {{ level.to_next }} more for level {{ level.level|add:1 }}.</p></div>
+    <a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Earn some</a>
+  </section>
+  <dl class="numbers">
+    <div><dt>This week</dt><dd><span data-count="{{ this_week }}">{{ this_week }}</span> <small>min{% if week_change > 0 %}, {{ week_change }} more than last week{% elif last_week %}, last week was {{ last_week }}{% endif %}</small></dd></div>
+    <div><dt>Current streak</dt><dd>{{ streak }} <small>days, best {{ best_streak }}</small></dd></div>
+    <div><dt>All time</dt><dd>{{ total_hours }} <small>hours</small></dd></div>
+    <div><dt>Plans finished</dt><dd>{{ plans_done }}</dd></div>
+    <div><dt>Cards reviewed</dt><dd>{{ reviews }}</dd></div>
+  </dl>
+  <div class="ins-grid">
+    <section class="panel"><h2>This week's goal</h2><div class="goal">
+      <div class="goal-window" role="img" aria-label="{{ goal.percent }}% of the weekly goal"><i style="--v:{{ goal.percent }}"></i></div>
+      <div><b class="big num">{{ goal.percent }}%</b><p>{{ goal.done }} of {{ goal.goal }} minutes</p>
+        <p class="muted" style="margin:6px 0 16px">{% if goal.left %}{{ goal.per_day }} min a day for {{ goal.days_left }} more day{{ goal.days_left|pluralize }} gets you there.{% else %}You reached it. Anything more is a bonus.{% endif %}</p>
+        <div class="row wrap" style="justify-content:inherit"><button class="btn btn--small" data-dialog="goalDialog">Change goal</button><button class="btn btn--quiet btn--small" id="saveCard">{% include 'i.html' with n='image' %}Save week as a picture</button></div></div></div></section>
+    <section class="panel"><h2>What stands out</h2><div class="finds">{% for f in findings %}<div class="find">{% include 'i.html' with n=f.icon %}<p>{{ f.text }}</p><a href="{{ f.url }}">{{ f.action }}</a></div>{% empty %}<p class="muted">Time an hour of study or review a few flashcards, and patterns in how you work show up here.</p>{% endfor %}</div></section>
+    <section class="panel"><h2>When you study</h2>{% if rhythm.timed %}<div class="day-clock"><svg id="dayClock" viewBox="-6 -6 212 212" role="img" aria-label="Minutes of timed study by hour of the day"></svg>
+      <div class="day-facts"><div><b>{{ rhythm.best_part }}</b><span class="muted">{{ rhythm.best_part_share }}% of your timed minutes</span></div><div><b>{{ rhythm.typical }} min</b><span class="muted">typical session, longest {{ rhythm.longest }}</span></div><div><b>{{ rhythm.sessions }}</b><span class="muted">timed sessions in 60 days</span></div></div></div>{% else %}<p class="muted">Use the focus timer and this fills in with the hours you work.</p>{% endif %}</section>
+    <section class="panel"><h2>Your week, last 60 days</h2>{% for d in rhythm.weekday %}<div class="hbar"><span>{{ d.name }}</span><span class="meter"><i style="--v:{{ d.percent }}"></i></span><span>{{ d.minutes }} min</span></div>{% endfor %}
+      <div class="row wrap" style="margin-top:18px;gap:10px 34px"><span><b>{% if rhythm.kept_percent is None %}No plans yet{% else %}{{ rhythm.kept_percent }}%{% endif %}</b> <span class="muted">{% if rhythm.kept_percent is not None %}of plans finished{% endif %}</span></span><span><b>{% if rhythm.recall is None %}No reviews yet{% else %}{{ rhythm.recall }}%{% endif %}</b> <span class="muted">{% if rhythm.recall is not None %}of cards remembered{% endif %}</span></span></div></section>
+    <section class="panel"><h2>Minutes per day, last two weeks</h2>
+      <div class="bars">{% for b in bars %}<div tabindex="0" data-tip="{{ b.date|date:'j M' }}: {{ b.minutes }} min" {% if b.today %}class="now"{% endif %} style="--v:{{ b.percent }};--n:{{ forloop.counter0 }}"><i></i></div>{% endfor %}</div>
+      <div class="bar-days" aria-hidden="true">{% for b in bars %}<span>{{ b.date|date:'D'|slice:':1' }}</span>{% endfor %}</div></section>
+    <section class="panel"><h2>By subject</h2>{% for s in subjects %}<div class="hbar"><span style="overflow-wrap:anywhere">{{ s.name }}</span><span class="meter"><i style="--v:{{ s.percent }}"></i></span><span>{{ s.minutes }} min</span></div>{% empty %}<p class="muted">Finish a session and its subject shows up here.</p>{% endfor %}</section>
+    <section class="panel"><h2>Last six months</h2>{% include 'base/heatmap.html' %}</section>
+    <section class="panel"><h2>Focus timer this week, with friends</h2>{% for r in leaderboard %}<div class="hbar" style="grid-template-columns:minmax(0,1.2fr) 1.6fr 66px"><a class="person" style="min-width:0" href="{% url 'user-profile' r.user.id %}"><img class="av s" src="{{ r.user.avatar_url }}" alt=""><span style="text-align:left;overflow:hidden;text-overflow:ellipsis;color:inherit">{{ r.user.username }}</span></a><span class="meter"><i style="--v:{{ r.percent }}"></i></span><span>{{ r.minutes }} min</span></div>{% endfor %}{% if leaderboard|length < 2 %}<p class="muted small" style="margin-top:10px">Follow people to see their focus time next to yours.</p>{% endif %}</section>
+  </div>
+  <section class="panel"><h2>Badges</h2>{% include 'base/badges.html' %}</section>
+</main>
+<dialog class="sheet" id="goalDialog" aria-labelledby="goalTitle" style="width:min(420px, 100vw - 28px)"><div class="sheet-head"><h2 id="goalTitle">Weekly goal</h2><button class="icon-btn" data-close aria-label="Close">{% include 'i.html' with n='x' %}</button></div>
+  <form class="sheet-body" id="goalForm"><div class="field"><label for="goalHours">Hours of study a week</label><input id="goalHours" name="hours" type="number" min="0.5" max="100" step="0.5" inputmode="decimal" required></div><button class="btn btn--main">Save goal</button></form></dialog>
+{% endblock %}
+{% block scripts %}
+{{ rhythm.hours|json_script:"hoursData" }}
+<script>(() => {
+  $('#goalHours').value = {{ goal.goal }} / 60 % .5 ? ({{ goal.goal }} / 60).toFixed(1) : {{ goal.goal }} / 60;
+  $('#goalForm').onsubmit = async e => { e.preventDefault(); try { await post('{% url "set-goal" %}', { hours: $('#goalHours').value }); location.reload(); } catch { showToast('Pick a goal between half an hour and 100 hours.', 'error'); } };
+
+  const clock = $('#dayClock');
+  if (clock) {
+    const at = (r, a) => `${100 + Math.cos(a) * r} ${100 + Math.sin(a) * r}`, hour = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+    clock.innerHTML = '<circle cx="100" cy="100" r="30"/><circle cx="100" cy="100" r="86"/>' + JSON.parse($('#hoursData').textContent).map(h => {
+      const a = h.hour / 24 * Math.PI * 2 - Math.PI / 2 + .02, b = a + Math.PI / 12 - .04, r = 32 + h.percent * .54;
+      return h.minutes ? `<path style="--n:${h.hour}" d="M${at(32, a)}L${at(r, a)}A${r} ${r} 0 0 1 ${at(r, b)}L${at(32, b)}A32 32 0 0 0 ${at(32, a)}"><title>${hour(h.hour)}: ${h.minutes} min</title></path>` : '';
+    }).join('') + [0, 6, 12, 18].map(h => { const [x, y] = at(97, h / 24 * Math.PI * 2 - Math.PI / 2).split(' '); return `<text x="${x}" y="${y}">${hour(h)}</text>`; }).join('');
+  }
+
+  $('#saveCard').onclick = async () => {
+    const css = getComputedStyle(root), v = n => css.getPropertyValue(n).trim(), W = 1080, H = 1350, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d'), face = v('--display'), weight = v('--display-weight');
+    await Promise.all([document.fonts.load(`${weight} 90px ${face}`), document.fonts.load('400 60px "Bagel Fat One"', 'StudyBuddy')]).catch(() => {});
+    x.fillStyle = v('--bg'); x.fillRect(0, 0, W, H);
+    const arch = (l, t, w, h) => { x.beginPath(); x.moveTo(l, t + h); x.lineTo(l, t + w / 2); x.arc(l + w / 2, t + w / 2, w / 2, Math.PI, 0); x.lineTo(l + w, t + h); x.closePath(); };
+    x.fillStyle = v('--building'); arch(270, 90, 540, 660); x.fill(); x.save(); arch(300, 120, 480, 610); x.clip(); x.fillStyle = v('--raised-2'); x.fillRect(300, 120, 480, 610); x.fillStyle = v('--window'); const f = 610 * {{ goal.percent }} / 100; x.fillRect(300, 730 - f, 480, f); x.restore();
+    x.fillStyle = v('--building'); x.fillRect(531, 110, 18, 630); x.fillRect(290, 420, 500, 18); x.fillRect(220, 740, 640, 26);
+    x.fillStyle = v('--ink'); x.textAlign = 'center'; x.font = `${weight} 150px ${face}`; x.fillText('{{ goal.done }} min', W / 2, 930); x.fillStyle = v('--muted'); x.font = '500 44px "Instrument Sans", sans-serif';
+    x.fillText('studied this week, {{ goal.percent }}% of my goal', W / 2, 1000); x.fillText('{{ streak }}-day streak, level {{ level.level }}', W / 2, 1064); x.fillStyle = v('--accent'); x.font = '400 66px "Bagel Fat One", sans-serif'; x.fillText('StudyBuddy', W / 2, 1230);
+    c.toBlob(b => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: 'my-study-week.png' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); showToast('Picture saved', 'success'); });
+  };
+})();
+</script>
+{% endblock %}

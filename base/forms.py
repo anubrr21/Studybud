@@ -2,6 +2,7 @@ from django.forms import ModelForm
 from django.contrib.auth.forms import UserCreationForm  
 from .models import Room, User
 from django import forms
+from PIL import Image
 
 class MyUserCreationForm(UserCreationForm):
     class Meta:
@@ -22,22 +23,19 @@ class UserForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ['username', 'email', 'bio', 'avatar_upload']
-        # Note: 'avatar' field is not included here because we're using avatar_upload instead
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Make email read-only to prevent changes
         self.fields['email'].widget.attrs['readonly'] = True
         self.fields['email'].help_text = 'Email cannot be changed'
+        self.fields['bio'].required = False
     
-    def save(self, commit=True):
-        user = super().save(commit=False)
-        avatar_file = self.cleaned_data.get('avatar_upload')
-        
-        if avatar_file:
-            # Call the model method to save avatar as base64
-            user.save_avatar_from_file(avatar_file)
-        
-        if commit:
-            user.save()
-        return user
+    def clean_avatar_upload(self):
+        file = self.cleaned_data.get('avatar_upload')
+        if file:
+            try:
+                file.seek(0)
+                self.instance.set_avatar(file)
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                raise forms.ValidationError('That picture could not be read. Try a JPG or PNG.')
+        return file

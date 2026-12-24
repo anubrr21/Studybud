@@ -3,7 +3,7 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import BaseUserManager
 from django.utils import timezone
 import json
-from PIL import Image
+from PIL import Image, ImageOps
 from django.contrib.auth.models import User 
 import base64
 import io
@@ -31,9 +31,8 @@ class User(AbstractUser):
     email_verification_token = models.CharField(max_length=100, blank=True, null=True)
     bio = models.TextField(null=True)
     
-    # Change this from ImageField to TextField
-    avatar = models.ImageField(upload_to='avatars/', null=True, blank=True)  # Keep this for backward compatibility
-    avatar_base64 = models.TextField(null=True, blank=True)  # Add this new field for base64 storage
+    avatar = models.ImageField(upload_to='avatars/', null=True, blank=True)
+    avatar_base64 = models.TextField(null=True, blank=True)
     
     followers = models.ManyToManyField(
         "self",
@@ -42,16 +41,17 @@ class User(AbstractUser):
         blank=True
     )
 
+    last_seen = models.DateTimeField(null=True, blank=True)
+    weekly_goal = models.PositiveIntegerField(default=300)
+
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = []
     objects = CustomUserManager()
 
     @property
     def avatar_url(self):
-        # First try base64
         if self.avatar_base64:
             return f"data:image/jpeg;base64,{self.avatar_base64}"
-        # Fall back to regular avatar field
         elif self.avatar:
             try:
                 return self.avatar.url
@@ -59,27 +59,15 @@ class User(AbstractUser):
                 pass
         return "/static/images/avatar.svg"
     
-    def save_avatar_from_file(self, file):
-        """Convert uploaded file to base64 and save"""
-        try:
-            # Open and resize image to save space
-            img = Image.open(file)
-            # Resize to max 300x300 to keep database size small
-            img.thumbnail((300, 300))
-            
-            # Convert to JPEG
-            buffer = io.BytesIO()
-            img.save(buffer, format='JPEG', quality=70)
-            img_str = base64.b64encode(buffer.getvalue()).decode('utf-8')
-            
-            self.avatar_base64 = img_str
-            # Optionally clear the old avatar field
-            self.avatar = None
-            self.save()
-            return True
-        except Exception as e:
-            print(f"Error saving avatar: {e}")
-            return False
+    def set_avatar(self, file):
+        img = ImageOps.exif_transpose(Image.open(file)).convert('RGBA')
+        img = ImageOps.fit(img, (320, 320))
+        flat = Image.new('RGB', img.size, 'white')
+        flat.paste(img, mask=img.getchannel('A'))
+        out = io.BytesIO()
+        flat.save(out, format='JPEG', quality=80)
+        self.avatar_base64 = base64.b64encode(out.getvalue()).decode()
+        self.avatar = None
 
 
 class Topic(models.Model):
@@ -100,6 +88,10 @@ class Room(models.Model):
     created = models.DateTimeField(auto_now_add=True)
     pinned_messages = models.ManyToManyField('Message', related_name='pinned_in_rooms', blank=True)
 
+    focus_ends = models.DateTimeField(null=True, blank=True)
+    focus_minutes = models.PositiveIntegerField(default=0)
+    focus_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
     class Meta:
         ordering = ['-updated', '-created']
 
@@ -114,6 +106,8 @@ class Message(models.Model):
 
     parent_message = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='replies')
     reply_count = models.IntegerField(default=0)
+
+    reactions = models.JSONField(default=dict, blank=True)
 
     is_pinned = models.BooleanField(default=False)
     pinned_at = models.DateTimeField(null=True, blank=True)
@@ -159,26 +153,29 @@ class Notification(models.Model):
     
 
 class ChatTheme(models.Model):
-    """Theme settings for a chat between two users"""
     name = models.CharField(max_length=100, default="Default")
     background_image = models.ImageField(upload_to='chat_themes/', null=True, blank=True)
-    background_color = models.CharField(max_length=20, default="#2d2d39")  # Default dark theme
-    message_bubble_user = models.CharField(max_length=20, default="#71c6dd")  # User's messages
-    message_bubble_other = models.CharField(max_length=20, default="#3f4156")  # Other's messages
+    background_color = models.CharField(max_length=20, default="#2d2d39")
+    message_bubble_user = models.CharField(max_length=20, default="#71c6dd")
+    message_bubble_other = models.CharField(max_length=20, default="#3f4156")
     text_color = models.CharField(max_length=20, default="#e5e5e5")
     timestamp_color = models.CharField(max_length=20, default="#b2bdbd")
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
-    is_public = models.BooleanField(default=False)  # Can others use this theme?
+    is_public = models.BooleanField(default=False)
     created = models.DateTimeField(auto_now_add=True)
     
     def __str__(self):
         return self.name
 
 class Chat(models.Model):
-    """Personal chat between two users"""
     participants = models.ManyToManyField(User, related_name='personal_chats')
     theme = models.ForeignKey(ChatTheme, on_delete=models.SET_NULL, null=True, blank=True)
     custom_background = models.ImageField(upload_to='chat_backgrounds/', null=True, blank=True)
+    is_group = models.BooleanField(default=False)
+    name = models.CharField(max_length=80, blank=True, default='')
+    about = models.CharField(max_length=300, blank=True, default='')
+    admins = models.ManyToManyField(User, related_name='admin_of_chats', blank=True)
+    invite = models.CharField(max_length=40, blank=True, default='')
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
     
@@ -189,49 +186,50 @@ class Chat(models.Model):
         return f"Chat between {', '.join([p.username for p in self.participants.all()])}"
     
     def get_other_participant(self, user):
-        """Get the other participant in the chat"""
         return self.participants.exclude(id=user.id).first()
     
     def get_last_message(self):
-        """Get the last message in the chat"""
         return self.messages.first()
 
 class ChatMessage(models.Model):
-    """Individual messages in a personal chat"""
     MESSAGE_TYPES = (
         ('text', 'Text'),
         ('image', 'Image'),
         ('file', 'File'),
+        ('voice', 'Voice'),
+        ('poll', 'Poll'),
+        ('study', 'Study together'),
         ('system', 'System'),
     )
     
     chat = models.ForeignKey(Chat, on_delete=models.CASCADE, related_name='messages')
     sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_messages')
     message_type = models.CharField(max_length=10, choices=MESSAGE_TYPES, default='text')
-    content = models.TextField()  # Text content or file URL
+    content = models.TextField()
+    is_edited = models.BooleanField(default=False)
     file = models.FileField(upload_to='chat_files/', null=True, blank=True)
     file_name = models.CharField(max_length=255, null=True, blank=True)
-    file_size = models.IntegerField(null=True, blank=True)  # Size in bytes
-    file_type = models.CharField(max_length=100, null=True, blank=True)  # MIME type
+    file_size = models.IntegerField(null=True, blank=True)
+    file_type = models.CharField(max_length=100, null=True, blank=True)
 
     thumbnail = models.FileField(upload_to='chat_thumbnails/', null=True, blank=True)
     
-    # Reply feature
+    data = models.JSONField(default=dict, blank=True)
+    forwarded = models.BooleanField(default=False)
+    hidden_for = models.ManyToManyField(User, related_name='hidden_messages', blank=True)
+    starred_by = models.ManyToManyField(User, related_name='starred_messages', blank=True)
+
     parent_message = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='replies')
     reply_count = models.IntegerField(default=0)
     
-    # Pin feature
     is_pinned = models.BooleanField(default=False)
     pinned_at = models.DateTimeField(null=True, blank=True)
     
-    # Reactions
-    reactions = models.JSONField(default=dict, blank=True)  # {"👍": ["user1", "user2"], "❤️": ["user3"]}
+    reactions = models.JSONField(default=dict, blank=True)
     
-    # Read receipts
     read_by = models.ManyToManyField(User, related_name='read_messages', blank=True)
     delivered_to = models.ManyToManyField(User, related_name='delivered_messages', blank=True)
     
-    # Delete features
     deleted_for_sender = models.BooleanField(default=False)
     deleted_for_everyone = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
@@ -246,13 +244,12 @@ class ChatMessage(models.Model):
         return f"{self.sender.username}: {self.content[:50]}"
     
     def save(self, *args, **kwargs):
-        if self.parent_message:
-            self.parent_message.reply_count = self.parent_message.replies.count()
-            self.parent_message.save()
         super().save(*args, **kwargs)
+        if self.parent_message_id:
+            ChatMessage.objects.filter(id=self.parent_message_id).update(
+                reply_count=ChatMessage.objects.filter(parent_message=self.parent_message_id).count())
     
     def add_reaction(self, user, reaction):
-        """Add a reaction to the message"""
         if reaction not in self.reactions:
             self.reactions[reaction] = []
         if user.username not in self.reactions[reaction]:
@@ -260,7 +257,6 @@ class ChatMessage(models.Model):
         self.save()
     
     def remove_reaction(self, user, reaction):
-        """Remove a reaction from the message"""
         if reaction in self.reactions and user.username in self.reactions[reaction]:
             self.reactions[reaction].remove(user.username)
             if not self.reactions[reaction]:
@@ -268,23 +264,23 @@ class ChatMessage(models.Model):
             self.save()
     
     def mark_as_read(self, user):
-        """Mark message as read by user"""
         if user not in self.read_by.all():
             self.read_by.add(user)
     
     def mark_as_delivered(self, user):
-        """Mark message as delivered to user"""
         if user not in self.delivered_to.all():
             self.delivered_to.add(user)
 
 class ChatParticipant(models.Model):
-    """Additional participant info for each chat"""
     chat = models.ForeignKey(Chat, on_delete=models.CASCADE, related_name='participant_info')
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     last_read_message = models.ForeignKey(ChatMessage, on_delete=models.SET_NULL, null=True, blank=True)
     muted = models.BooleanField(default=False)
-    pinned = models.BooleanField(default=False)  # Pin chat to top
+    pinned = models.BooleanField(default=False)
     archived = models.BooleanField(default=False)
+    read_id = models.BigIntegerField(default=0)
+    got_id = models.BigIntegerField(default=0)
+    from_id = models.BigIntegerField(default=0)
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
     
@@ -295,13 +291,8 @@ class ChatParticipant(models.Model):
         return f"{self.user.username} in chat {self.chat.id}"
     
     def get_unread_count(self):
-        """Get number of unread messages for this user in this chat"""
-        if not self.last_read_message:
-            return self.chat.messages.exclude(sender=self.user).count()
-        return self.chat.messages.filter(
-            created__gt=self.last_read_message.created
-        ).exclude(sender=self.user).count()
-    
+        return self.chat.messages.filter(id__gt=max(self.read_id, self.from_id), deleted_for_everyone=False).exclude(
+            sender=self.user).exclude(message_type='system').count()
 
 
 class StudyPlan(models.Model):
@@ -323,27 +314,31 @@ class StudyPlan(models.Model):
     description = models.TextField(blank=True, null=True)
     subject = models.CharField(max_length=100)
     
-    # Date and Time
     start_date = models.DateTimeField()
     end_date = models.DateTimeField()
     reminder_time = models.DateTimeField(null=True, blank=True)
     
-    # Study details
     estimated_hours = models.FloatField(default=1.0)
     actual_hours = models.FloatField(default=0.0)
     
-    # Status and Priority
     priority = models.IntegerField(choices=PRIORITY_CHOICES, default=2)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     
-    # Recurring plans
     is_recurring = models.BooleanField(default=False)
-    recurring_pattern = models.JSONField(null=True, blank=True)  # Store weekly pattern
+    recurring_pattern = models.JSONField(null=True, blank=True)
     
-    # Resources
     resources = models.ManyToManyField('StudyResource', blank=True)
+    resource_links = models.CharField(max_length=500, blank=True, default='')
+
+    technique = models.CharField(max_length=30, blank=True, default='')
+    reminder = models.PositiveIntegerField(default=60, help_text="Minutes before start, 0 for none")
+    break_reminder = models.PositiveIntegerField(default=25)
+    break_duration = models.PositiveIntegerField(default=5)
+    focus_music = models.CharField(max_length=20, blank=True, default='none')
+    tags = models.CharField(max_length=200, blank=True, default='')
+    goals = models.TextField(blank=True, default='')
+    notes = models.TextField(blank=True, default='')
     
-    # Timestamps
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
 
@@ -364,6 +359,22 @@ class StudyPlan(models.Model):
             return min(100, (self.actual_hours / self.estimated_hours) * 100)
         return 0
     
+    @property
+    def duration_minutes(self):
+        return int((self.end_date - self.start_date).total_seconds() // 60)
+
+    @property
+    def is_in_progress(self):
+        return self.status != 'completed' and self.start_date <= timezone.now() <= self.end_date
+
+    @property
+    def technique_label(self):
+        return self.technique.replace('_', ' ').capitalize()
+
+    @property
+    def tag_list(self):
+        return [t for t in self.tags.split(',') if t]
+
     def is_overdue(self):
         return self.end_date < timezone.now() and self.status != 'completed'
 
@@ -380,11 +391,9 @@ class StudyResource(models.Model):
     description = models.TextField(blank=True)
     resource_type = models.CharField(max_length=10, choices=RESOURCE_TYPES)
     
-    # File or URL
     file = models.FileField(upload_to='study_resources/', null=True, blank=True)
     url = models.URLField(null=True, blank=True)
     
-    # Metadata
     subject = models.CharField(max_length=100)
     duration = models.IntegerField(default=0, help_text="Estimated time in minutes")
     is_public = models.BooleanField(default=False)
@@ -395,7 +404,6 @@ class StudyResource(models.Model):
         return self.title
 
 class StudySession(models.Model):
-    """Track actual study sessions"""
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     plan = models.ForeignKey(StudyPlan, on_delete=models.SET_NULL, null=True, blank=True)
     subject = models.CharField(max_length=100)
@@ -408,3 +416,44 @@ class StudySession(models.Model):
     
     def __str__(self):
         return f"{self.subject} - {self.start_time.date()}"
+
+
+class FlashDeck(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='decks')
+    title = models.CharField(max_length=120)
+    subject = models.CharField(max_length=100, blank=True)
+    is_public = models.BooleanField(default=False)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated']
+
+    def __str__(self):
+        return self.title
+
+
+class Flashcard(models.Model):
+    deck = models.ForeignKey(FlashDeck, on_delete=models.CASCADE, related_name='cards')
+    front = models.TextField()
+    back = models.TextField()
+
+    ease = models.FloatField(default=2.5)
+    interval = models.PositiveIntegerField(default=0, help_text="Days")
+    reps = models.PositiveIntegerField(default=0)
+    lapses = models.PositiveIntegerField(default=0)
+    due = models.DateTimeField(default=timezone.now)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return self.front[:50]
+
+
+class CardReview(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    card = models.ForeignKey(Flashcard, on_delete=models.SET_NULL, null=True)
+    grade = models.PositiveSmallIntegerField()
+    created = models.DateTimeField(auto_now_add=True)

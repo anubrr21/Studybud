@@ -1,0 +1,44 @@
+{% extends 'email/base.html' %}
+{% block preview %}{{ code }} is your code. Enter it to open your account, then see what's inside.{% endblock %}
+{% block hero %}<img src="{{ art }}/welcome.gif" width="600" alt="You're nearly in." style="display:block;width:100%;height:auto;border:0;border-radius:28px 28px 0 0;color:#ffffff;font-size:34px;line-height:90px;font-weight:bold;text-align:center">{% endblock %}
+{% block body %}
+<tr><td class="side" style="padding:36px 44px 40px">
+  <p class="title" style="margin:0;font-size:27px;line-height:35px;font-weight:bold;overflow-wrap:anywhere">Hi {{ name }}, your window is ready.</p>
+  <p style="margin:10px 0 24px;font-size:17px;line-height:27px;color:#4b4376">Enter this code on StudyBuddy and we'll switch the light on.</p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed"><tr>
+    {% for digit in code %}<td class="digit d{{ forloop.counter }}" align="center" bgcolor="#ffd257" style="background:#ffd257;border-radius:99px 99px 8px 8px;padding:26px 0 18px;font-size:36px;line-height:40px;font-weight:bold;color:#1b1445;border-bottom:6px solid #1b1445">{{ digit }}</td>{% if not forloop.last %}<td class="gap" width="10" style="width:10px;font-size:0">&nbsp;</td>{% endif %}{% endfor %}
+  </tr></table>
+  <p style="margin:16px 0 26px;font-size:15px;line-height:24px;color:#4b4376">Easier to copy: <strong style="color:#1b1445;letter-spacing:1px">{{ code }}</strong></p>
+  {% include 'email/button.html' with href=link label='Enter the code' %}
+  {% include 'email/details.html' %}
+</td></tr>
+<tr><td style="font-size:0;line-height:0;background:#1b1445" bgcolor="#1b1445"><a href="{{ site }}/"><img src="{{ art }}/places.gif" width="600" alt="Eight study places: Kite season, Observatory, Gulmohar tree, Monsoon window, Notebook, Night train, Old library and Chalkboard" style="display:block;width:100%;height:auto;border:0;color:#ffffff;font-size:15px;line-height:24px"></a></td></tr>
+<tr><td class="side" style="padding:34px 44px 0">
+  <p class="title" style="margin:0;font-size:25px;line-height:33px;font-weight:bold">A new view every time you log in</p>
+  <p style="margin:10px 0 0;font-size:16px;line-height:26px;color:#4b4376">StudyBuddy has eight study places. One night you're on a train passing village lights, the next you're under a gulmohar tree. Found a favourite? Open the window icon in the top bar, pick it, and switch off "New place every time I log in" to stay there.</p>
+</td></tr>
+<tr><td class="side" style="padding:38px 44px 14px">
+  <p class="title" style="margin:0 0 22px;padding-top:34px;border-top:2px solid #e9e6fa;font-size:25px;line-height:33px;font-weight:bold">Three good first moves</p>
+  {% for idea in ideas %}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:28px"><tr>
+    <td class="art" width="100" valign="top" style="width:100px"><a href="{{ site }}{{ idea.path }}"><img src="{{ art }}/{{ idea.art }}.gif" width="100" alt="" style="display:block;border:0;height:auto"></a></td>
+    <td valign="middle" style="padding-left:20px">
+      <p style="margin:0;font-size:18px;line-height:25px;font-weight:bold">{{ idea.title }}</p>
+      <p style="margin:4px 0 7px;font-size:15px;line-height:23px;color:#4b4376">{{ idea.text }}</p>
+      <a class="link" href="{{ site }}{{ idea.path }}" style="font-size:15px;line-height:23px;font-weight:bold;color:#5f4fd6">{{ idea.action }}</a>
+    </td>
+  </tr></table>
+  {% endfor %}
+</td></tr>
+<tr><td class="side" style="padding:0 44px 38px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fff3cd;border-radius:14px"><tr><td style="padding:26px 26px 6px">
+    <p style="margin:0 0 16px;font-size:19px;line-height:26px;font-weight:bold">Also waiting inside</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      {% for row in extras %}<tr>{% for x in row %}<td class="half" width="50%" valign="top" style="width:50%;padding:0 {% if forloop.first %}14px 20px 0{% else %}0 20px 14px{% endif %}">
+        <a class="link" href="{{ site }}{{ x.path }}" style="font-size:15px;line-height:22px;font-weight:bold;color:#1b1445">{{ x.title }}</a>
+        <p style="margin:3px 0 0;font-size:14px;line-height:21px;color:#4b4376">{{ x.text }}</p></td>{% endfor %}</tr>{% endfor %}
+    </table>
+  </td></tr></table>
+</td></tr>
+{% endblock %}
+{% block why %}This was sent to {{ email }} because someone signed up for StudyBuddy with it.{% endblock %}

@@ -1,0 +1,1 @@
+<div class="badges">{% for b in badges %}<div class="badge {% if b.earned %}earned{% endif %}"><span class="medal" style="--v:{{ b.percent }}">{% include 'i.html' with n=b.icon %}</span><b>{{ b.name }}</b>{{ b.hint }}</div>{% endfor %}</div>

@@ -1,358 +1,61 @@
 {% extends 'main.html' %}
-{% load static %}
-
+{% block title %}{{ user.username }}{% endblock %}
 {% block content %}
-<main class="profile-page layout layout--3">
-  <div class="container">
-
-    {% include 'base/topics_component.html' %}
-
-    <div class="roomList">
-      <div class="profile">
-
-        <!-- Avatar - Make it clickable -->
-        <div class="profile__avatar" onclick="openAvatarModal('{{ user.avatar_url }}')" style="cursor: pointer;">
-          <div class="avatar avatar--large active">
-            <img src="{{ user.avatar_url }}" alt="Profile Picture" />
-          </div>
-        </div>
-
-        <!-- User Info -->
-        <div class="profile__info">
-          <h3>{{ user.name|default:user.username }}</h3>
-          <p>@{{ user.username }}</p>
-
-          <div style="margin-top:15px; font-size:14px;">
-            <span id="followers-btn" style="cursor:pointer;">
-              <strong id="followers-count">{{ user.followers.count }}</strong> Followers
-            </span>
-            |
-            <span id="following-btn" style="cursor:pointer;">
-              <strong>{{ user.following.count }}</strong> Following
-            </span>
-          </div>
-          {% if mutual_followers %}
-            <div style="margin-top:8px; font-size:13px; color:gray;">
-              Followed by
-              {% for m in mutual_followers|slice:":2" %}
-                {{ m.username }}{% if not forloop.last %}, {% endif %}
-              {% endfor %}
-            </div>
-          {% endif %}         
-
-          {% if request.user != user and request.user.is_authenticated %}
-          <!-- Message and Follow Buttons Side by Side -->
-          <div style="display: flex; gap: 1rem; margin-top: 15px; justify-content: center;">
-            <!-- Message Button -->
-            <a href="{% url 'start-chat' user.id %}" 
-               class="btn btn--main"
-               style="padding:6px 14px; border-radius:20px; text-decoration:none; display: inline-flex; align-items: center; gap: 0.5rem;">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 4px;">
-                    <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
-                </svg>
-                Message
-            </a>
-            
-            <!-- Follow Button -->
-            <button 
-                id="follow-btn"
-                data-user="{{ user.id }}"
-                style="
-                  padding:6px 14px;
-                  border-radius:20px;
-                  border:none;
-                  background:#3f51b5;
-                  color:white;
-                  cursor:pointer;
-                  display: inline-flex;
-                  align-items: center;
-                  gap: 0.5rem;
-                ">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
-                </svg>
-                {% if request.user in user.followers.all %}
-                    Unfollow
-                {% else %}
-                    Follow
-                {% endif %}
-            </button>
-          </div>
-          {% endif %}
-
-          {% if request.user == user %}
-            <a href="{% url 'update-user' %}" class="btn btn--main btn--pill" style="margin-top:15px; display: inline-block;">
-              Edit Profile
-            </a>
-          {% endif %}
-        </div>
-
-        <!-- Bio -->
-        <div class="profile__about">
-          <h3>About</h3>
-          <p>{{ user.bio|default:"No bio added yet." }}</p>
-        </div>
-
+<main class="container">
+  <section class="profile-top">
+    <button class="face" data-dialog="faceDialog" aria-label="View profile picture">
+      <svg class="level-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48"/><circle cx="50" cy="50" r="48" pathLength="100" style="--v:{{ level.percent }}"/></svg>
+      <img src="{{ user.avatar_url }}" alt="">
+    </button>
+    <div style="min-width:0">
+      <h1>{{ user.username }}</h1>
+      <p style="margin-top:8px;max-width:60ch;overflow-wrap:anywhere">{{ user.bio|default:"No bio yet." }}</p>
+      <div class="facts">
+        <button data-people="followers"><b id="followerCount">{{ user.followers.count }}</b> followers</button>
+        <button data-people="following"><b>{{ user.following.count }}</b> following</button>
+        <span>Level <b>{{ level.level }}</b>, {{ level.name }}</span>
+        <span><b>{{ total_study_hours }}</b> hours studied</span>
+        <span><b>{{ current_streak }}</b> day streak</span>
       </div>
-      
-      <!-- Study Stats Section -->
-      <div class="profile__stats" style="margin-top: 3rem; margin-bottom: 2rem;">
-        <h3 style="color: var(--color-main); margin-bottom: 1.5rem;">📚 Study Stats</h3>
-        
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; margin-bottom: 2rem;">
-          <div style="background: var(--color-dark-medium); padding: 1.5rem; border-radius: 1rem; text-align: center;">
-            <div style="font-size: 2.4rem; color: var(--color-main);" id="total-study-hours">{{ total_study_hours|default:0 }}</div>
-            <div style="color: var(--color-light-gray);">Hours Studied</div>
-          </div>
-          
-          <div style="background: var(--color-dark-medium); padding: 1.5rem; border-radius: 1rem; text-align: center;">
-            <div style="font-size: 2.4rem; color: var(--color-main);" id="completed-plans">{{ completed_plans|default:0 }}</div>
-            <div style="color: var(--color-light-gray);">Plans Done</div>
-          </div>
-          
-          <div style="background: var(--color-dark-medium); padding: 1.5rem; border-radius: 1rem; text-align: center;">
-            <div style="font-size: 2.4rem; color: var(--color-main);" id="current-streak">{{ current_streak|default:0 }}</div>
-            <div style="color: var(--color-light-gray);">Day Streak</div>
-          </div>
-        </div>
-        
-        <a href="{% url 'study-planner' %}" class="btn btn--main btn--pill" style="display: inline-block; margin-bottom: 2rem;">
-          View Study Planner
-        </a>
-      </div>
-
-      <!-- Rooms Hosted -->
-      <div class="roomList__header" style="margin-top: 2rem;">
-        <div>
-          <h2>Study Rooms Hosted by {{ user.username }}</h2>
-        </div>
-      </div>
-
-      {% include 'base/feed_component.html' %}
+      {% if mutual_followers %}<p class="muted small" style="margin-top:8px">Followed by {% for m in mutual_followers|slice:":2" %}{{ m.username }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     </div>
-
-    <!-- Activities Component - Made broader -->
-    <div style="width: 100%;">
-      {% include 'base/activity_component.html' %}
+    <div class="row wrap">
+      {% if request.user == user %}<a class="btn" href="{% url 'update-user' %}">{% include 'i.html' with n='edit' %}Edit profile</a>
+      {% elif request.user.is_authenticated %}
+      <button class="btn {% if not is_following %}btn--main{% endif %}" id="followBtn">{% if is_following %}Following{% else %}Follow{% endif %}</button>
+      <a class="btn btn--quiet" href="{% url 'start-chat' user.id %}">{% include 'i.html' with n='chat' %}Message</a>{% endif %}
     </div>
+  </section>
+  <div class="two">
+    <div class="stack" style="gap:36px">
+      <section class="panel"><h2>Last 20 weeks</h2>{% include 'base/heatmap.html' %}</section>
+      <section><h2 style="margin-bottom:16px">Rooms {{ user.username }} hosts</h2>
+        <div class="rooms">{% include 'base/feed_component.html' %}{% if not rooms %}<p class="muted">No rooms yet.</p>{% endif %}</div></section>
+    </div>
+    <aside class="side">
+      <section><h2>Badges</h2>{% if badges %}{% include 'base/badges.html' %}{% else %}<p class="muted">The first one comes with the first finished session.</p>{% endif %}</section>
+      <section><h2>Recent messages</h2>{% include 'base/activity_component.html' %}</section>
+    </aside>
   </div>
 </main>
-
-<!-- FOLLOWERS / FOLLOWING MODAL -->
-<div id="follow-modal" style="
-  display:none;
-  position:fixed;
-  top:0;
-  left:0;
-  width:100%;
-  height:100%;
-  background:rgba(0,0,0,0.6);
-  justify-content:center;
-  align-items:center;
-  z-index:999;
-">
-  <div style="
-    background:#2d2d39;
-    width:350px;
-    max-height:400px;
-    overflow-y:auto;
-    border-radius:12px;
-    padding:20px;
-  ">
-    <h3 id="modal-title" style="margin-bottom:15px;"></h3>
-    <div id="modal-content"></div>
-
-    <button id="close-modal" style="
-      margin-top:15px;
-      padding:6px 12px;
-      border:none;
-      border-radius:8px;
-      background:#444;
-      color:white;
-      cursor:pointer;
-    ">
-      Close
-    </button>
-  </div>
-</div>
-
-<!-- Avatar Modal -->
-<div class="modal" id="avatarModal">
-  <div class="modal-content" style="max-width: 500px; text-align: center;">
-    <div class="modal-header">
-      <h2>{{ user.username }}'s Profile Picture</h2>
-      <button class="close-modal" onclick="closeAvatarModal()">&times;</button>
-    </div>
-    <img src="" id="modalAvatarImg" style="max-width: 100%; border-radius: 1rem;">
-  </div>
-</div>
-
-<style>
-/* Modal Styles */
-.modal {
-  display: none;
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.8);
-  z-index: 1000;
-  justify-content: center;
-  align-items: center;
-}
-
-.modal.active {
-  display: flex;
-}
-
-.modal-content {
-  background: var(--color-dark);
-  border-radius: 1.5rem;
-  width: 90%;
-  max-width: 500px;
-  max-height: 80vh;
-  overflow-y: auto;
-  padding: 2rem;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 2rem;
-}
-
-.modal-header h2 {
-  color: var(--color-main);
-  font-size: 2rem;
-}
-
-.close-modal {
-  background: none;
-  border: none;
-  color: var(--color-light-gray);
-  font-size: 2.4rem;
-  cursor: pointer;
-}
-
-.close-modal:hover {
-  color: var(--color-main);
-}
-</style>
-
+<dialog class="sheet" id="faceDialog" aria-label="Profile picture" style="width:min(420px,90vw)"><img src="{{ user.avatar_url }}" alt="{{ user.username }}" style="width:100%;display:block"></dialog>
+<dialog class="sheet" id="peopleDialog" aria-labelledby="peopleTitle" style="width:min(400px,92vw)"><div class="sheet-head"><h2 id="peopleTitle"></h2><button class="icon-btn" data-close aria-label="Close">{% include 'i.html' with n='x' %}</button></div><div class="sheet-body stack" id="peopleList"></div></dialog>
+{% endblock %}
+{% block scripts %}
 <script>
-/* FOLLOW / UNFOLLOW */
-const followBtn = document.getElementById("follow-btn");
-
-if (followBtn) {
-  followBtn.addEventListener("click", function() {
-    const userId = this.dataset.user;
-
-    fetch(`/follow/${userId}/`, {
-      method: "POST",
-      headers: {
-        "X-CSRFToken": "{{ csrf_token }}",
-        "X-Requested-With": "XMLHttpRequest"
-      }
-    })
-    .then(res => res.json())
-    .then(data => {
-      followBtn.innerText = data.following ? "Unfollow" : "Follow";
-      document.getElementById("followers-count").innerText = data.followers_count;
-    });
+  const follow = $('#followBtn');
+  if (follow) follow.onclick = async () => {
+    try {
+      const d = await post('{% url "toggle-follow" user.id %}');
+      follow.textContent = d.following ? 'Following' : 'Follow'; follow.classList.toggle('btn--main', !d.following);
+      $('#followerCount').textContent = d.followers_count;
+    } catch { showToast('That did not go through. Try again.', 'error'); }
+  };
+  $$('[data-people]').forEach(b => b.onclick = async () => {
+    const kind = b.dataset.people, d = await (await fetch(`/profile-${kind}/{{ user.id }}/`)).json();
+    $('#peopleTitle').textContent = kind === 'followers' ? 'Followers' : 'Following';
+    $('#peopleList').innerHTML = d.users.map(u => `<a class="person" href="/profile/${u.id}/"><img class="av" src="${escapeHtml(u.avatar)}" alt="">${escapeHtml(u.username)}</a>`).join('') || '<p class="muted">Nobody yet.</p>';
+    $('#peopleDialog').showModal();
   });
-}
-
-/* MODAL LOGIC */
-const followersBtn = document.getElementById("followers-btn");
-const followingBtn = document.getElementById("following-btn");
-const modal = document.getElementById("follow-modal");
-const modalContent = document.getElementById("modal-content");
-const modalTitle = document.getElementById("modal-title");
-const closeModal = document.getElementById("close-modal");
-
-function openModal(title, users) {
-  modalTitle.innerText = title;
-  modalContent.innerHTML = "";
-
-  if (users.length === 0) {
-    modalContent.innerHTML = "<p style='color:gray;'>No users found.</p>";
-  } else {
-    users.forEach(user => {
-      modalContent.innerHTML += `
-        <a href="/profile/${user.id}/" style="
-          display:flex;
-          align-items:center;
-          margin-bottom:12px;
-          text-decoration:none;
-          color:white;
-        ">
-          <img src="${user.avatar}" 
-               style="width:40px;height:40px;border-radius:50%;margin-right:10px;" 
-               onerror="this.src='/static/images/avatar.svg'" />
-          <span>@${user.username}</span>
-        </a>
-      `;
-    });
-  }
-
-  modal.style.display = "flex";
-}
-
-followersBtn?.addEventListener("click", () => {
-  fetch(`/profile-followers/{{ user.id }}/`)
-    .then(res => res.json())
-    .then(data => openModal("Followers", data.users));
-});
-
-followingBtn?.addEventListener("click", () => {
-  fetch(`/profile-following/{{ user.id }}/`)
-    .then(res => res.json())
-    .then(data => openModal("Following", data.users));
-});
-
-closeModal.addEventListener("click", () => {
-  modal.style.display = "none";
-});
-
-/* Avatar Modal Functions */
-function openAvatarModal(imgUrl) {
-    document.getElementById('modalAvatarImg').src = imgUrl;
-    document.getElementById('avatarModal').classList.add('active');
-}
-
-function closeAvatarModal() {
-    document.getElementById('avatarModal').classList.remove('active');
-}
-
-// Close modal when clicking outside
-window.onclick = function(event) {
-    const avatarModal = document.getElementById('avatarModal');
-    const followModal = document.getElementById('follow-modal');
-    
-    if (event.target === avatarModal) {
-        closeAvatarModal();
-    }
-    if (event.target === followModal) {
-        followModal.style.display = 'none';
-    }
-}
-
-// Update study stats periodically
-function updateStudyStats() {
-    fetch('/api/study-stats/')
-        .then(res => res.json())
-        .then(data => {
-            document.getElementById('total-study-hours').textContent = data.total_hours || 0;
-            document.getElementById('completed-plans').textContent = data.completed_plans || 0;
-            document.getElementById('current-streak').textContent = data.current_streak || 0;
-        })
-        .catch(err => console.log('Error updating stats:', err));
-}
-
-// Update every minute
-setInterval(updateStudyStats, 60000);
 </script>
-
-{% endblock content %}
+{% endblock %}

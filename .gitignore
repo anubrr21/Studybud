@@ -1,0 +1,4 @@
+media/
+
+.vercel
+.env*

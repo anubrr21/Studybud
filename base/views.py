@@ -1,13 +1,14 @@
 from django.shortcuts import render,redirect
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, user_passes_test
 from django.db.models import Q,Count,Max
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.contrib.sites.shortcuts import get_current_site
 from django.template.loader import render_to_string
-from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
+from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.encoding import force_bytes, force_str
 from django.core.mail import send_mail
 from django.conf import settings
@@ -15,34 +16,31 @@ from .tokens import email_verification_token, generate_verification_code
 from django.contrib.auth import authenticate,login,logout
 from django.http import JsonResponse
 from .models import Chat, ChatMessage, ChatTheme, ChatParticipant
-from .models import Room,Topic,Message,User,Notification
+from .models import Room,Topic,Message,User,Notification,Flashcard
 from .forms import RoomForm,UserForm,MyUserCreationForm
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from django.shortcuts import render
 from datetime import datetime,timedelta
 from .models import StudyPlan, StudyResource, StudySession
+from . import study
+from django.urls import reverse
 from django.db import models
+import calendar
 import os
 import mimetypes
 import subprocess
 import sys
 import json 
 import requests
-from django.conf import settings
 from PIL import Image
 import io
 from .emails import send_verification_email, send_password_reset_email
 from django.contrib.auth.views import PasswordResetView
 
-# ============================================
-# PUSH NOTIFICATION FUNCTION
-# ============================================
 
 def send_push_notification(user_id, title, message, url=None, notification_type=None, sender_name=None):
-    """Send push notification via OneSignal"""
     
-    # Your OneSignal credentials
     app_id = "9a9d316f-aaeb-4eca-95ee-c70a32e1b3d1"
     rest_api_key = os.environ.get('ONESIGNAL_REST_API_KEY')
     
@@ -55,30 +53,26 @@ def send_push_notification(user_id, title, message, url=None, notification_type=
         "Authorization": f"Basic {rest_api_key}"
     }
     
-    # Build the payload
     payload = {
         "app_id": app_id,
         "include_external_user_ids": [str(user_id)],
         "headings": {"en": title},
         "contents": {"en": message},
-        "chrome_web_icon": "https://studybud-kxsv.onrender.com/static/images/logo.svg",
-        "firefox_icon": "https://studybud-kxsv.onrender.com/static/images/logo.svg",
+        "chrome_web_icon": settings.SITE_URL + "/static/images/logo.svg",
+        "firefox_icon": settings.SITE_URL + "/static/images/logo.svg",
     }
     
-    # Add URL if provided
     if url:
         payload["url"] = url
     else:
-        payload["url"] = "https://studybud-kxsv.onrender.com/notifications/"
+        payload["url"] = settings.SITE_URL + "/notifications/"
     
-    # Add custom data for notification type
     payload["data"] = {
         "type": notification_type,
         "sender": sender_name,
         "timestamp": str(timezone.now())
     }
     
-    # Add small icon for android
     payload["small_icon"] = "ic_stat_onesignal_default"
     
     try:
@@ -95,10 +89,6 @@ def send_push_notification(user_id, title, message, url=None, notification_type=
         return None
 
 
-# ============================================
-# AUTHENTICATION VIEWS
-# ============================================
-
 def loginPage(request):
     page = 'login'
     if request.user.is_authenticated:
@@ -112,7 +102,6 @@ def loginPage(request):
             messages.error(request, 'Please fill in all fields')
             return render(request, 'base/login_register.html', {'page': page})
 
-        # Check if user exists (by email or username)
         try:
             if '@' in login_input:
                 user = User.objects.get(email=login_input)
@@ -122,18 +111,19 @@ def loginPage(request):
             messages.error(request, 'This username/email is not registered')
             return render(request, 'base/login_register.html', {'page': page})
 
-        # Check if email is verified
         if not user.email_verified:
             messages.error(request, 'Please verify your email first. Check your inbox for the verification code.')
             return redirect('verify-email', user_id=user.id)
 
-        # Check password
         user = authenticate(request, email=user.email, password=password)
 
         if user is not None:
             login(request, user)
             request.session['welcome_message'] = f'Welcome back, {user.username}!'
             request.session['welcome_type'] = 'returning'
+            target = request.GET.get('next', '')
+            if url_has_allowed_host_and_scheme(target, {request.get_host()}, request.is_secure()):
+                return redirect(target)
             return redirect('home')
         else:
             messages.error(request, 'Incorrect password')
@@ -143,8 +133,6 @@ def loginPage(request):
 def logoutUser(request):
      logout(request)
      return redirect('home')
-
-
 
 
 def registerPage(request):
@@ -161,7 +149,6 @@ def registerPage(request):
             user.username = user.username.lower()
             user.email = user.email.lower()
             
-            # List of dummy email addresses
             dummy_emails = [
                 'anubrata@gmail.com',
                 'ashtu@gmail.com', 
@@ -185,11 +172,9 @@ def registerPage(request):
                 user.email_verification_token = verification_code
                 user.save()
                 
-                # Get the site URL for email links
                 current_site = get_current_site(request)
                 site_url = f"{request.scheme}://{current_site.domain}"
                 
-                # Pass site_url to the email function
                 result = send_verification_email(user, verification_code, site_url)
                 
                 if result['success']:
@@ -218,9 +203,9 @@ def verify_email(request, user_id):
         return redirect('home')
     
     if request.method == 'POST':
-        entered_code = request.POST.get('verification_code')
+        entered_code = ''.join(c for c in request.POST.get('verification_code', '') if c.isdigit())
         
-        if entered_code == user.email_verification_token:
+        if entered_code and entered_code == user.email_verification_token:
             user.email_verified = True
             user.email_verification_token = None
             user.save()
@@ -241,12 +226,10 @@ def resend_verification(request, user_id):
         messages.error(request, 'Invalid user')
         return redirect('login')
     
-    # Generate new code
     verification_code = generate_verification_code()
     user.email_verification_token = verification_code
     user.save()
     
-    # Send verification email via Resend
     result = send_verification_email(user, verification_code)
     
     if result['success']:
@@ -257,86 +240,75 @@ def resend_verification(request, user_id):
     return redirect('verify-email', user_id=user_id)
 
 
-# ============================================
-# CUSTOM PASSWORD RESET VIEW
-# ============================================
-
 class CustomPasswordResetView(PasswordResetView):
     template_name = 'base/password_reset.html'
     email_template_name = 'base/password_reset_email.html'
     subject_template_name = 'base/password_reset_subject.txt'
     
     def form_valid(self, form):
-        # Get the user
         email = form.cleaned_data['email']
         users = User.objects.filter(email=email)
         
         if users.exists():
             user = users.first()
-            # Generate reset link
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = self.token_generator.make_token(user)
             reset_link = f"{self.request.scheme}://{get_current_site(self.request).domain}/password-reset-confirm/{uid}/{token}/"
 
-             # Get site URL for email links
             current_site = get_current_site(self.request)
             site_url = f"{self.request.scheme}://{current_site.domain}"
             
-            # Send via Resend
-            send_password_reset_email(user, reset_link)
+            send_password_reset_email(user, reset_link, site_url)
             
         return redirect('password_reset_done')
 
 
-# ============================================
-# HOME AND ROOM VIEWS
-# ============================================
-
 def home(request):
-    q = request.GET.get('q') if request.GET.get('q') != None else ''
-    
-    # Get ALL rooms for count (unfiltered)
-    all_rooms = Room.objects.all()
-    total_room_count = all_rooms.count()
-    
-    # Get filtered rooms for display (but only latest 3)
-    rooms = Room.objects.filter(
-        Q(topic__name__icontains=q) |
-        Q(name__icontains=q) |
-        Q(description__icontains=q)
-    ).order_by('-created')[:3]  # Only get latest 3, ordered by newest first
-    
-    topics = Topic.objects.all()[0:5]
-    room_count = all_rooms.count()  # Use total count, not filtered count
-    room_messages = Message.objects.filter(Q(room__topic__name__icontains=q)).order_by('-created')[:8]
-    suggested_users = []
-    
-    if request.user.is_authenticated:
-        suggested_users = User.objects.exclude(id__in=request.user.following.all()).exclude(id=request.user.id)[:5]
-    
-    welcome_message = request.session.pop('welcome_message', None)
-    welcome_type = request.session.pop('welcome_type', None)
-    
-    # Get unique users count for activity page
-    unique_users = Message.objects.values('user').distinct().count()
-    
+    q = (request.GET.get('q') or '').strip()
+    rooms = Room.objects.select_related('host', 'topic').annotate(
+        people=Count('participants', distinct=True), last_message=Max('message__created'),
+    ).annotate(active=Coalesce('last_message', 'created'))
+    campus = list(rooms.order_by('-active')[:24])
+    lit_since = timezone.now() - timedelta(hours=24)
+    for r in campus:
+        r.lit = r.active > lit_since
+    if q:
+        rooms = rooms.filter(
+            Q(topic__name__icontains=q) | Q(name__icontains=q) | Q(description__icontains=q))
     context = {
-        'rooms': rooms,
-        'topics': topics,
-        'room_count': total_room_count,
-        'room_messages': room_messages,
-        'suggested_users': suggested_users,
-        'welcome_message': welcome_message,
-        'welcome_type': welcome_type,
-        'unique_users': unique_users,
+        'q': q,
+        'rooms': rooms.order_by('-active')[:20 if q else 6],
+        'campus': campus,
+        'dark_windows': range(max(0, 24 - len(campus))),
+        'lit_count': sum(r.lit for r in campus),
+        'topics': Topic.objects.annotate(rooms=Count('room')).order_by('-rooms', 'name')[:6],
+        'topic_total': Topic.objects.count(),
+        'room_count': Room.objects.count(),
+        'room_messages': Message.objects.select_related('user', 'room').order_by('-created')[:6],
+        'welcome_message': request.session.pop('welcome_message', None),
+        'welcome_type': request.session.pop('welcome_type', None),
     }
+    if request.user.is_authenticated:
+        now = timezone.localtime()
+        context.update({
+            'suggested_users': User.objects.exclude(
+                id__in=request.user.following.values('id')).exclude(
+                    id=request.user.id).filter(username__gt='')[:4],
+            'stats': _study_stats(request.user),
+            'today_plans': StudyPlan.objects.filter(
+                user=request.user, start_date__date=now.date()).order_by('start_date')[:4],
+            'cards_due': Flashcard.objects.filter(deck__user=request.user, due__lte=now).count(),
+            'daypart': ('Still up' if now.hour < 4 else 'Good morning' if now.hour < 12
+                        else 'Good afternoon' if now.hour < 17 else 'Good evening'),
+        })
     return render(request, 'base/home.html', context)
 
 
 @login_required(login_url='login')
 def room(request, pk):
-    room = get_object_or_404(Room, id=pk)
-    room_messages = room.message_set.all()
+    room = get_object_or_404(Room.objects.select_related('host', 'topic'), id=pk)
+    room_messages = (room.message_set.select_related('user', 'parent_message__user')
+                     .order_by('created'))
     participants = room.participants.all()
 
     if request.method == 'POST':
@@ -350,7 +322,6 @@ def room(request, pk):
             )
 
             if room.host != request.user:
-                # Create in-app notification
                 Notification.objects.create(
                     user=room.host,
                     sender=request.user,
@@ -358,7 +329,6 @@ def room(request, pk):
                     type='comment'
                 )
                 
-                # 🔔 PUSH NOTIFICATION: Send to room host
                 send_push_notification(
                     user_id=room.host.id,
                     title=f"💬 New comment in {room.name}",
@@ -368,7 +338,6 @@ def room(request, pk):
                     sender_name=request.user.username
                 )
                 
-                # 🔔 PUSH NOTIFICATION: Also notify all participants (excluding the commenter and host)
                 participants_to_notify = room.participants.exclude(id=request.user.id).exclude(id=room.host.id)
                 for participant in participants_to_notify:
                     Notification.objects.create(
@@ -399,37 +368,48 @@ def room(request, pk):
 
     context = {
         'room': room,
-        'room_messages': room_messages,
         'participants': participants,
+        'history': [{
+            'id': m.id, 'uid': m.user_id, 'name': m.user.username, 'body': m.body,
+            'at': int(m.created.timestamp()), 'pinned': m.is_pinned,
+            'parent': {'id': m.parent_message.id, 'username': m.parent_message.user.username,
+                       'body': m.parent_message.body[:80]} if m.parent_message else None,
+        } for m in room_messages],
+        'faces': {m.user_id: m.user.avatar_url for m in room_messages},
+        'reactions': {m.id: m.reactions for m in room_messages if m.reactions},
+        'focus': {
+            'ends': room.focus_ends.isoformat(),
+            'minutes': room.focus_minutes,
+            'by': room.focus_by.username if room.focus_by else '',
+            'by_id': room.focus_by_id,
+        } if room.focus_ends and room.focus_ends > timezone.now() else None,
     }
 
     return render(request, 'base/room.html', context)
 
 
-# ============================================
-# USER PROFILE VIEWS
-# ============================================
-
 def userProfile(request, pk):
-    user = User.objects.get(id=pk)
-    rooms = user.room_set.all()
-    room_messages = user.message_set.all()
-    topics = Topic.objects.all()
+    user = get_object_or_404(User, id=pk)
+    data = study.collect(user)
+    best = study.longest_streak(data['by_day'])
     mutual_followers = []
-
     if request.user.is_authenticated and request.user != user:
         mutual_followers = user.followers.filter(
-            id__in=request.user.following.values_list('id', flat=True)
-        )
+            id__in=request.user.following.values_list('id', flat=True))
 
     context = {
         'user': user,
-        'rooms': rooms,
-        'room_messages': room_messages,
-        'topics': topics,
-        'followers': user.followers.all(),
-        'following': user.following.all(),
+        'rooms': user.room_set.select_related('host', 'topic').annotate(
+            people=Count('participants', distinct=True)),
+        'room_messages': user.message_set.select_related('user', 'room').order_by('-created')[:6],
         'mutual_followers': mutual_followers,
+        'is_following': request.user.is_authenticated and user.followers.filter(id=request.user.id).exists(),
+        'total_study_hours': round(data['total_minutes'] / 60, 1),
+        'completed_plans': data['plans_done'],
+        'current_streak': study.streak(data['by_day']),
+        'level': study.level_for(data['xp']),
+        'badges': [b for b in study.badges(user, data, best) if b['earned']],
+        'heatmap': study.heatmap(data['by_day'], 20),
     }
     return render(request, 'base/profile.html', context)
 
@@ -442,13 +422,10 @@ def updateUser(request):
         form = UserForm(request.POST, request.FILES, instance=user)
         if form.is_valid():
             form.save()
+            messages.success(request, 'Profile saved.')
             return redirect('user-profile', pk=user.id)
     return render(request, 'base/update-user.html', {'form': form})
 
-
-# ============================================
-# ROOM CRUD VIEWS
-# ============================================
 
 @login_required(login_url='login')
 def createRoom(request):
@@ -457,15 +434,16 @@ def createRoom(request):
     if request.method == 'POST':
         topic_name = request.POST.get('topic')
         topic, created = Topic.objects.get_or_create(name=topic_name)
-        Room.objects.create(
+        room = Room.objects.create(
             host=request.user,
             topic=topic,
             name=request.POST.get('name'),
             description=request.POST.get('description')
         )
-        return redirect('home')
+        room.participants.add(request.user)
+        return redirect('room', pk=room.id)
 
-    context = {'form': form, 'topics': topics}
+    context = {'form': form, 'topics': topics, 'topic_value': request.GET.get('topic', '')}
     return render(request, 'base/room_form.html', context)
 
 
@@ -483,8 +461,9 @@ def updateRoom(request, pk):
         room.topic = topic
         room.description = request.POST.get('description')
         room.save()
-        return redirect('home')
-    context = {'form': form, 'topics': topics}
+        return redirect('room', pk=room.id)
+    context = {'form': form, 'topics': topics, 'room': room,
+               'topic_value': room.topic.name if room.topic else ''}
     return render(request, 'base/room_form.html', context)
 
 
@@ -505,19 +484,18 @@ def deleteMessage(request, pk):
     if request.user != message.user:
         return HttpResponse('You are not allowed here!!')
     if request.method == 'POST':
+        room_id = message.room_id
         message.delete()
-        return redirect('home')
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': True})
+        return redirect('room', pk=room_id)
     return render(request, 'base/delete.html', {'obj': message})
 
 
-# ============================================
-# TOPICS AND ACTIVITY VIEWS
-# ============================================
-
 def topicsPage(request):
     q = request.GET.get('q') if request.GET.get('q') != None else ''
-    topics = Topic.objects.filter(name__icontains=q)
-    return render(request, 'base/topics.html', {'topics': topics})
+    topics = Topic.objects.filter(name__icontains=q).annotate(rooms=Count('room')).order_by('-rooms', 'name')
+    return render(request, 'base/topics.html', {'topics': topics, 'q': q})
 
 
 def activityPage(request):
@@ -526,10 +504,10 @@ def activityPage(request):
         Q(user__username__icontains=q) |
         Q(room__name__icontains=q) |
         Q(body__icontains=q)
-    ).order_by('-created')
+    ).select_related('user', 'room', 'room__topic').order_by('-created')
     
-    # Get unique users count
-    unique_users = room_messages.values('user').distinct().count()
+    unique_users = room_messages.order_by().values('user').distinct().count()
+    room_messages = room_messages[:200]
     
     return render(request, 'base/activity.html', {
         'room_messages': room_messages,
@@ -539,31 +517,15 @@ def activityPage(request):
 
 
 def all_rooms(request):
-    q = request.GET.get('q') if request.GET.get('q') != None else ''
-    
-    # Filter rooms based on search
-    rooms = Room.objects.filter(
-        Q(topic__name__icontains=q) |
-        Q(name__icontains=q) |
-        Q(description__icontains=q) |
-        Q(host__username__icontains=q)
-    )
-    
-    topics = Topic.objects.all()
-    room_count = rooms.count()
-    
-    context = {
+    rooms = Room.objects.select_related('host', 'topic').annotate(
+        people=Count('participants', distinct=True), hearts=Count('likes', distinct=True))
+    return render(request, 'base/all_rooms.html', {
         'rooms': rooms,
-        'topics': topics,
-        'room_count': room_count,
-        'search_query': q,
-    }
-    return render(request, 'base/all_rooms.html', context)
+        'topics': Topic.objects.filter(room__isnull=False).distinct().order_by('name'),
+        'room_count': rooms.count(),
+        'search_query': request.GET.get('q') or '',
+    })
 
-
-# ============================================
-# LIKE AND NOTIFICATION VIEWS
-# ============================================
 
 @login_required(login_url='login')
 def toggle_like(request, pk):
@@ -575,7 +537,6 @@ def toggle_like(request, pk):
         room.likes.add(request.user)
         liked = True
         if room.host != request.user:
-            # Create in-app notification
             Notification.objects.create(
                 user=room.host,
                 sender=request.user,
@@ -583,7 +544,6 @@ def toggle_like(request, pk):
                 type='like'
             )
             
-            # 🔔 PUSH NOTIFICATION: Send to room host
             send_push_notification(
                 user_id=room.host.id,
                 title=f"❤️ {request.user.username} liked your room",
@@ -600,8 +560,8 @@ def toggle_like(request, pk):
 
 @login_required
 def notifications(request):
-    notifications = request.user.notifications.all()
-    notifications.update(is_read=True)
+    notifications = list(request.user.notifications.select_related('sender', 'room', 'message'))
+    request.user.notifications.filter(is_read=False).update(is_read=True)
     return render(request, 'base/notifications.html', {
         'notifications': notifications
     })
@@ -612,10 +572,6 @@ def mark_notifications_read(request):
     request.user.notifications.update(is_read=True)
     return redirect(request.META.get('HTTP_REFERER', 'home'))
 
-
-# ============================================
-# FOLLOW SYSTEM VIEWS
-# ============================================
 
 @login_required(login_url='login')
 def toggle_follow(request, pk):
@@ -629,14 +585,12 @@ def toggle_follow(request, pk):
         target_user.followers.add(request.user)
         following = True
         
-        # Create in-app notification
         Notification.objects.create(
             user=target_user,
             sender=request.user,
             type='follow'
         )
         
-        # 🔔 PUSH NOTIFICATION: Send to the user being followed
         send_push_notification(
             user_id=target_user.id,
             title=f"@{request.user.username} followed you",
@@ -679,10 +633,6 @@ def profile_following(request, pk):
     return JsonResponse({"users": data})
 
 
-# ============================================
-# MESSAGE EDIT/DELETE VIEWS
-# ============================================
-
 @login_required(login_url='login')
 def edit_message(request, pk):
     message = Message.objects.get(id=pk)
@@ -718,10 +668,6 @@ def delete_account(request):
     return render(request, 'base/delete_account.html')
 
 
-# ============================================
-# PIN MESSAGE VIEWS
-# ============================================
-
 @login_required
 def pin_message(request, message_id):
     message = get_object_or_404(Message, id=message_id)
@@ -750,342 +696,13 @@ def unpin_message(request, message_id):
     return redirect('room', pk=room.id)
 
 
-# ============================================
-# CHAT SYSTEM VIEWS
-# ============================================
-
-@login_required
-def chats_list(request):
-    """Display all personal chats for the user"""
-    chats = Chat.objects.filter(participants=request.user).annotate(
-        last_message_time=Max('messages__created')
-    ).order_by('-last_message_time')
-    
-    chat_data = []
-    total_unread_chats = 0  # Count unread CHATS, not messages
-    
-    for chat in chats:
-        other_user = chat.get_other_participant(request.user)
-        last_message = chat.get_last_message()
-        participant_info = ChatParticipant.objects.filter(chat=chat, user=request.user).first()
-        
-        # Get unread count for this chat
-        unread_count = participant_info.get_unread_count() if participant_info else 0
-        
-        # If this chat has unread messages, count it as an unread chat
-        if unread_count > 0:
-            total_unread_chats += 1
-        
-        chat_data.append({
-            'chat': chat,
-            'other_user': other_user,
-            'last_message': last_message,
-            'unread_count': unread_count,
-            'has_unread': unread_count > 0,
-            'last_message_time': chat.updated
-        })
-    
-    context = {
-        'chats': chat_data,
-        'total_unread_chats': total_unread_chats
-    }
-    return render(request, 'base/chats.html', context)
-   
-
-@login_required
-def chat_detail(request, chat_id):
-    """Display individual chat page"""
-    chat = get_object_or_404(Chat, id=chat_id)
-    
-    # Check if user is participant
-    if request.user not in chat.participants.all():
-        return redirect('chats')
-    
-    other_user = chat.get_other_participant(request.user)
-    
-    # Get all messages (excluding deleted ones)
-    messages = chat.messages.filter(
-        Q(deleted_for_everyone=False) &
-        (Q(deleted_for_sender=False) | Q(sender=request.user))
-    ).select_related('sender', 'parent_message').order_by('created')
-    
-    # Get pinned messages
-    pinned_messages = messages.filter(is_pinned=True).order_by('-pinned_at')
-    
-    # Mark messages as read
-    participant_info, _ = ChatParticipant.objects.get_or_create(
-        chat=chat,
-        user=request.user
-    )
-    
-    # Update last read message to the latest message
-    last_message = messages.last()
-    if last_message and last_message.sender != request.user:
-        participant_info.last_read_message = last_message
-        participant_info.save()
-    
-    # Get or create default theme
-    if not chat.theme:
-        default_theme, _ = ChatTheme.objects.get_or_create(
-            name="Default",
-            defaults={
-                'background_color': '#2d2d39',
-                'message_bubble_user': '#71c6dd',
-                'message_bubble_other': '#3f4156',
-                'text_color': '#e5e5e5',
-                'timestamp_color': '#b2bdbd'
-            }
-        )
-        chat.theme = default_theme
-        chat.save()
-    
-    # Ensure default themes exist
-    ensure_default_themes()
-    
-    context = {
-        'chat': chat,
-        'other_user': other_user,
-        'messages': messages,
-        'pinned_messages': pinned_messages,
-        'participant_info': participant_info,
-        'themes': ChatTheme.objects.filter(Q(is_public=True) | Q(created_by=request.user))
-    }
-    return render(request, 'base/chat_detail.html', context)
-   
-
-@login_required
-def start_chat(request, user_id):
-    """Start a new chat with another user"""
-    other_user = get_object_or_404(User, id=user_id)
-    
-    if other_user == request.user:
-        return redirect('user-profile', pk=user_id)
-    
-    # Check if chat already exists
-    existing_chat = Chat.objects.filter(
-        participants=request.user
-    ).filter(participants=other_user).first()
-    
-    if existing_chat:
-        return redirect('chat-detail', chat_id=existing_chat.id)
-    
-    # Create new chat
-    chat = Chat.objects.create()
-    chat.participants.add(request.user, other_user)
-    
-    # Create participant info for both users
-    ChatParticipant.objects.create(chat=chat, user=request.user)
-    ChatParticipant.objects.create(chat=chat, user=other_user)
-    
-    return redirect('chat-detail', chat_id=chat.id)
-
-
-@login_required
-def update_chat_theme(request, chat_id):
-    """Update chat theme/background"""
-    chat = get_object_or_404(Chat, id=chat_id)
-    
-    if request.user not in chat.participants.all():
-        return JsonResponse({'error': 'Unauthorized'}, status=403)
-    
-    if request.method == 'POST':
-        theme_id = request.POST.get('theme_id')
-        custom_bg = request.FILES.get('custom_background')
-        
-        if theme_id:
-            try:
-                theme = get_object_or_404(ChatTheme, id=theme_id)
-                chat.theme = theme
-                chat.custom_background = None  # Clear custom background if theme selected
-                chat.save()
-                return JsonResponse({'success': True})
-            except:
-                return JsonResponse({'error': 'Theme not found'}, status=404)
-                
-        elif custom_bg:
-            # Delete old custom background if exists
-            if chat.custom_background:
-                chat.custom_background.delete(save=False)
-            
-            chat.custom_background = custom_bg
-            chat.theme = None  # Clear theme if custom background uploaded
-            chat.save()
-            return JsonResponse({'success': True, 'url': chat.custom_background.url})
-    
-    return JsonResponse({'error': 'Invalid request'}, status=400)
-
-
-# ============================================
-# CHAT API ENDPOINTS
-# ============================================
-
-@login_required
-def search_chats(request):
-    """API endpoint for searching chats"""
-    query = request.GET.get('q', '')
-    
-    if not query:
-        return JsonResponse({'chats': []})
-    
-    # Search in chat messages and participants
-    chats = Chat.objects.filter(
-        participants=request.user
-    ).filter(
-        Q(messages__content__icontains=query) |
-        Q(participants__username__icontains=query) |
-        Q(messages__created__date__icontains=query)
-    ).distinct()
-    
-    results = []
-    for chat in chats:
-        other_user = chat.get_other_participant(request.user)
-        last_message = chat.get_last_message()
-        
-        results.append({
-            'chat_id': chat.id,
-            'other_user': {
-                'id': other_user.id,
-                'username': other_user.username,
-                'avatar': other_user.avatar_url
-            },
-            'last_message': last_message.content if last_message else '',
-            'last_message_time': last_message.created.isoformat() if last_message else None,
-            'unread_count': 0  # Will be updated separately
-        })
-    
-    return JsonResponse({'chats': results})
-
-
-@login_required
-def get_unread_chats_count(request):
-    """Get total number of chats with unread messages"""
-    total_unread_chats = 0
-    chats = Chat.objects.filter(participants=request.user)
-    
-    for chat in chats:
-        participant_info = ChatParticipant.objects.filter(chat=chat, user=request.user).first()
-        if participant_info and participant_info.get_unread_count() > 0:
-            total_unread_chats += 1
-    
-    return JsonResponse({'unread_chats_count': total_unread_chats})
-
-
-@login_required
-def upload_chat_file(request, chat_id):
-    """Handle file uploads in chat"""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-    
-    chat = get_object_or_404(Chat, id=chat_id)
-    
-    # Check if user is participant
-    if request.user not in chat.participants.all():
-        return JsonResponse({'error': 'Unauthorized'}, status=403)
-    
-    file = request.FILES.get('file')
-    if not file:
-        return JsonResponse({'error': 'No file provided'}, status=400)
-    
-    # Check file size (max 10MB)
-    if file.size > 10 * 1024 * 1024:
-        return JsonResponse({'error': 'File too large. Max size 10MB.'}, status=400)
-    
-    # Get file info
-    file_name = file.name
-    file_size = file.size
-    file_type = file.content_type
-    
-    # Determine message type
-    message_type = 'file'
-    if file_type.startswith('image/'):
-        message_type = 'image'
-    
-    # Create message
-    message = ChatMessage.objects.create(
-        chat=chat,
-        sender=request.user,
-        message_type=message_type,
-        content=f"[{message_type.upper()}] {file_name}",
-        file=file,
-        file_name=file_name,
-        file_size=file_size,
-        file_type=file_type
-    )
-    
-    # Generate thumbnail for images
-    if message_type == 'image':
-        try:
-            # Open image
-            img = Image.open(file)
-            
-            # Create thumbnail
-            img.thumbnail((200, 200))
-            
-            # Save thumbnail
-            thumb_io = io.BytesIO()
-            img.save(thumb_io, format='JPEG', quality=70)
-            thumb_file = ContentFile(thumb_io.getvalue(), name=f'thumb_{file.name}.jpg')
-            
-            message.thumbnail.save(f'thumb_{file.name}.jpg', thumb_file, save=True)
-        except Exception as e:
-            print(f"Error creating thumbnail: {e}")
-    
-    # Get the recipient (the other user in the chat)
-    recipient = chat.participants.exclude(id=request.user.id).first()
-    
-    # 🔔 PUSH NOTIFICATION: Send to the recipient
-    if recipient:
-        send_push_notification(
-            user_id=recipient.id,
-            title=f"💬 New message from @{request.user.username}",
-            message=f"Sent a {message_type}: {file_name[:50]}",
-            url=f"/chat/{chat_id}/",
-            notification_type='message',
-            sender_name=request.user.username
-        )
-    
-    # Notify via WebSocket
-    from channels.layers import get_channel_layer
-    from asgiref.sync import async_to_sync
-    
-    channel_layer = get_channel_layer()
-    async_to_sync(channel_layer.group_send)(
-        f'personal_chat_{chat_id}',
-        {
-            'type': 'chat_message',
-            'message_id': message.id,
-            'sender_id': message.sender.id,
-            'sender_username': message.sender.username,
-            'sender_avatar': message.sender.avatar_url,
-            'content': message.content,
-            'message_type': message.message_type,
-            'file_url': message.file.url if message.file else None,
-            'file_name': message.file_name,
-            'file_size': message.file_size,
-            'thumbnail_url': message.thumbnail.url if message.thumbnail else None,
-            'created': message.created.isoformat()
-        }
-    )
-    
-    return JsonResponse({
-        'success': True,
-        'message_id': message.id,
-        'file_url': message.file.url,
-        'file_name': file_name,
-        'file_size': file_size,
-        'message_type': message_type
-    })
-
-
 @login_required
 def search_users(request):
-    """Search for users to start a chat with"""
     query = request.GET.get('q', '')
     
     users = User.objects.filter(
-        Q(username__icontains=query) |
-        Q(email__icontains=query)
-    ).exclude(id=request.user.id)[:20]  # Exclude self, limit to 20
+        username__icontains=query
+    ).exclude(id=request.user.id)[:20]
     
     data = {
         'users': [
@@ -1100,14 +717,8 @@ def search_users(request):
     return JsonResponse(data)
 
 
-# ============================================
-# CHAT THEME HELPER FUNCTION
-# ============================================
-
 def ensure_default_themes():
-    """Create default themes if they don't exist"""
     default_themes = [
-        # Original Dark Theme (Your default)
         {
             'name': 'StudyBud Dark',
             'background_color': '#2d2d39',
@@ -1118,7 +729,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Ocean Blue Theme
         {
             'name': 'Ocean Blue',
             'background_color': '#1e3c72',
@@ -1129,7 +739,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Sunset Theme
         {
             'name': 'Sunset',
             'background_color': '#ff6b6b',
@@ -1140,7 +749,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Forest Green Theme
         {
             'name': 'Forest',
             'background_color': '#134e5e',
@@ -1151,7 +759,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Midnight Purple Theme
         {
             'name': 'Midnight Purple',
             'background_color': '#2c0e37',
@@ -1162,7 +769,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Cyberpunk Theme
         {
             'name': 'Cyberpunk',
             'background_color': '#0d0221',
@@ -1173,7 +779,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Matrix Theme
         {
             'name': 'Matrix',
             'background_color': '#0f0f0f',
@@ -1184,7 +789,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Royal Theme
         {
             'name': 'Royal',
             'background_color': '#1a237e',
@@ -1195,7 +799,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Northern Lights Theme
         {
             'name': 'Northern Lights',
             'background_color': '#0a1929',
@@ -1206,7 +809,6 @@ def ensure_default_themes():
             'is_public': True
         },
         
-        # Galaxy Theme
         {
             'name': 'Galaxy',
             'background_color': '#0b0c2b',
@@ -1224,23 +826,19 @@ def ensure_default_themes():
             defaults=theme_data
         )
 def about_us(request):
-    """About Us page"""
     return render(request, 'base/about_us.html')
 
 def privacy_policy(request):
-    """Privacy Policy page"""
     return render(request, 'base/privacy_policy.html')
 
 def terms_of_service(request):
-    """Terms of Service page"""
     return render(request, 'base/terms_of_service.html')
 
 def help_center(request):
-    """Help Center page"""
     return render(request, 'base/help_center.html')
 
+@user_passes_test(lambda u: u.is_superuser)
 def debug_brevo_api(request):
-    """Run the Brevo test script and show output"""
     import os
     import requests
     
@@ -1258,7 +856,6 @@ def debug_brevo_api(request):
         output.append(f"<p>Ends with: ...{api_key[-10:]}</p>")
         output.append(f"<p>Format: {'✅ xsmtpsib prefix' if api_key.startswith('xsmtpsib') else '❌ wrong prefix'}</p>")
         
-        # Test API
         output.append("<h2>Testing API Connection:</h2>")
         headers = {
             "api-key": api_key.strip(),
@@ -1285,177 +882,237 @@ def debug_brevo_api(request):
     return HttpResponse(''.join(output))
 
 
+def _lay_out(plans, day_start, day_end):
+    group, group_end = [], 0
+
+    def close():
+        for p in group:
+            p.lanes = max(q.lane for q in group) + 1
+
+    for p in plans:
+        start = timezone.localtime(p.start_date)
+        p.top = start.hour * 60 + start.minute - day_start
+        p.height = max(42, min(p.duration_minutes, day_end - day_start - p.top))
+        if group and p.top >= group_end:
+            close()
+            group = []
+        taken = {q.lane for q in group if q.top + q.height > p.top}
+        p.lane = next(n for n in range(len(group) + 1) if n not in taken)
+        group.append(p)
+        group_end = max(group_end if len(group) > 1 else 0, p.top + p.height)
+    if group:
+        close()
 
 
 @login_required
 def study_planner(request):
-    """Main study planner view"""
     user = request.user
-    
-    # Get date from request or default to today
-    selected_date = request.GET.get('date')
-    if selected_date:
-        current_date = datetime.strptime(selected_date, '%Y-%m-%d').date()
+    today = timezone.localdate()
+
+    def parse(value, fmt, fallback):
+        try:
+            return datetime.strptime(value or '', fmt).date()
+        except ValueError:
+            return fallback
+
+    month = request.GET.get('month')
+    if month and not request.GET.get('date'):
+        current_date = parse(month, '%Y-%m', today)
+        if (current_date.year, current_date.month) == (today.year, today.month):
+            current_date = today
     else:
-        current_date = timezone.now().date()
-    
-    # Get plans for selected date
-    day_start = timezone.make_aware(datetime.combine(current_date, datetime.min.time()))
-    day_end = timezone.make_aware(datetime.combine(current_date, datetime.max.time()))
-    
-    plans = StudyPlan.objects.filter(
-        user=user,
-        start_date__lte=day_end,
-        end_date__gte=day_start
-    ).order_by('start_date')
-    
-    # Get upcoming plans
-    upcoming_plans = StudyPlan.objects.filter(
-        user=user,
-        start_date__gt=timezone.now(),
-        status='pending'
-    ).order_by('start_date')[:5]
-    
-    # Get overdue plans
-    overdue_plans = StudyPlan.objects.filter(
-        user=user,
-        end_date__lt=timezone.now(),
-        status__in=['pending', 'in_progress']
-    )
-    
-    # Update status for overdue plans
-    for plan in overdue_plans:
-        if plan.status != 'overdue':
-            plan.status = 'overdue'
-            plan.save()
-    
-    # Study stats
-    total_study_time = StudySession.objects.filter(
-        user=user,
-        start_time__date=current_date
-    ).aggregate(models.Sum('duration'))['duration__sum'] or 0
-    
-    week_start = current_date - timedelta(days=current_date.weekday())
-    week_study_time = StudySession.objects.filter(
-        user=user,
-        start_time__date__gte=week_start
-    ).aggregate(models.Sum('duration'))['duration__sum'] or 0
-    
+        current_date = parse(request.GET.get('date'), '%Y-%m-%d', today)
+
+    now = timezone.now()
+    StudyPlan.objects.filter(
+        user=user, end_date__lt=now, status__in=['pending', 'in_progress']
+    ).update(status='overdue')
+
+    all_plans = StudyPlan.objects.filter(user=user)
+    day_plans = list(all_plans.filter(start_date__date=current_date).order_by('start_date'))
+    completed_count = sum(p.status == 'completed' for p in day_plans)
+
+    first = current_date.replace(day=1)
+    weeks = calendar.Calendar(firstweekday=0).monthdatescalendar(first.year, first.month)
+    by_day = {}
+    for start, status in all_plans.filter(
+        start_date__date__gte=weeks[0][0], start_date__date__lte=weeks[-1][-1]
+    ).values_list('start_date', 'status'):
+        by_day.setdefault(timezone.localtime(start).date(), []).append(status)
+    calendar_days = [{
+        'date': d,
+        'day': d.day,
+        'is_today': d == today,
+        'other_month': d.month != first.month,
+        'count': len(by_day.get(d, [])),
+        'has_plans': d in by_day,
+        'all_completed': d in by_day and all(s == 'completed' for s in by_day[d]),
+    } for week in weeks for d in week]
+
+    hours = [timezone.localtime(p.start_date).hour for p in day_plans]
+    ends = [22] + [
+        24 if timezone.localtime(p.end_date).date() > current_date
+        else -(-(timezone.localtime(p.end_date).hour * 60 + timezone.localtime(p.end_date).minute) // 60)
+        for p in day_plans]
+    hour_range = range(min(hours + [8]), min(24, max(ends)))
+    _lay_out(day_plans, hour_range[0] * 60, hour_range[-1] * 60 + 60)
+
+    data = study.collect(user)
+    week_start = today - timedelta(days=today.weekday())
     context = {
-        'plans': plans,
-        'upcoming_plans': upcoming_plans,
-        'overdue_plans': overdue_plans,
+        'plans': day_plans,
+        'plans_count': len(day_plans),
+        'completed_count': completed_count,
+        'progress': round(completed_count / len(day_plans) * 100) if day_plans else 0,
+        'upcoming_plans': all_plans.filter(start_date__gt=now, status='pending').order_by('start_date')[:5],
+        'overdue_plans': all_plans.filter(status='overdue').order_by('-end_date')[:6],
         'current_date': current_date,
+        'is_today': current_date == today,
         'prev_date': current_date - timedelta(days=1),
         'next_date': current_date + timedelta(days=1),
-        'total_study_time': total_study_time,
-        'week_study_time': week_study_time,
-        'subjects': StudyPlan.objects.filter(user=user).values_list('subject', flat=True).distinct(),
+        'prev_month': (first - timedelta(days=1)).strftime('%Y-%m'),
+        'next_month': (first + timedelta(days=32)).strftime('%Y-%m'),
+        'calendar_days': calendar_days,
+        'hour_range': hour_range,
+        'day_start': hour_range[0] * 60,
+        'streak': study.streak(data['by_day']),
+        'total_study_time': data['by_day'].get(today, 0),
+        'week_study_time': sum(m for d, m in data['by_day'].items() if d >= week_start),
+        'subjects': sorted({p.subject for p in day_plans}),
     }
-    
     return render(request, 'base/study_planner.html', context)
+
+
+PLAN_CHOICES = {
+    'priorities': [(1, 'High'), (2, 'Medium'), (3, 'Low')],
+    'reminders': [(0, 'Not needed'), (5, '5 minutes before'), (15, '15 minutes before'),
+                  (30, '30 minutes before'), (60, '1 hour before'), (120, '2 hours before'),
+                  (1440, 'The day before')],
+    'techniques': [('', 'My own way'), ('pomodoro', 'Pomodoro'), ('active_recall', 'Active recall'),
+                   ('spaced_repetition', 'Spaced repetition'), ('feynman', 'Feynman technique')],
+    'breaks': [(0, 'No breaks'), (25, '25 min'), (30, '30 min'), (45, '45 min'), (50, '50 min'),
+               (60, '60 min'), (90, '90 min')],
+    'break_lengths': [5, 10, 15, 20],
+    'sounds': [('none', 'None'), ('rain', 'Rain'), ('nature', 'Waves'), ('white', 'Low hum')],
+}
+
+
+def _positive_int(value, default, maximum):
+    try:
+        return max(0, min(maximum, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _plan_from_post(request):
+    post = request.POST
+    title = (post.get('title') or '').strip()[:200]
+    subject = (post.get('subject') or '').strip()[:100]
+    if not title or not subject:
+        return None, 'Give the plan a title and a subject.'
+    try:
+        start = timezone.make_aware(datetime.strptime(
+            f"{post.get('start_date')} {post.get('start_time')}", '%Y-%m-%d %H:%M'))
+        end = timezone.make_aware(datetime.strptime(
+            f"{post.get('end_date')} {post.get('end_time')}", '%Y-%m-%d %H:%M'))
+    except ValueError:
+        return None, 'Pick a start and end date and time.'
+    if end <= start:
+        return None, 'The end time must be after the start time.'
+
+    return {
+        'title': title,
+        'subject': subject,
+        'description': post.get('description', ''),
+        'start_date': start,
+        'end_date': end,
+        'priority': _positive_int(post.get('priority'), 2, 3) or 2,
+        'estimated_hours': round((end - start).total_seconds() / 3600, 2),
+        'technique': post.get('technique', '')[:30],
+        'reminder': _positive_int(post.get('reminder'), 60, 10080),
+        'break_reminder': _positive_int(post.get('break_reminder'), 25, 240),
+        'break_duration': _positive_int(post.get('break_duration'), 5, 60),
+        'focus_music': post.get('focus_music', 'none')[:20],
+        'tags': post.get('tags', '')[:200],
+        'goals': post.get('goals', ''),
+        'notes': post.get('notes', ''),
+        'resource_links': post.get('resources', '')[:500],
+    }, None
+
+
+def _repeat_offsets(recurrence, start):
+    if recurrence == 'daily':
+        return list(range(1, 7))
+    if recurrence == 'weekly':
+        return [7, 14, 21]
+    if recurrence == 'weekdays':
+        day = timezone.localtime(start).date()
+        return [n for n in range(1, 7) if (day + timedelta(days=n)).weekday() < 5]
+    return []
+
 
 @login_required
 def create_study_plan(request):
-    """Create a new study plan"""
+    plan_id = request.POST.get('plan_id') or request.GET.get('edit')
+    plan = get_object_or_404(StudyPlan, id=plan_id, user=request.user) if plan_id else None
+
     if request.method == 'POST':
-        title = request.POST.get('title')
-        description = request.POST.get('description')
-        subject = request.POST.get('subject')
-        start_date = request.POST.get('start_date')
-        start_time = request.POST.get('start_time')
-        end_date = request.POST.get('end_date')
-        end_time = request.POST.get('end_time')
-        priority = request.POST.get('priority', 2)
-        estimated_hours = request.POST.get('estimated_hours', 1)
-        is_recurring = request.POST.get('is_recurring') == 'on'
-        
-        # Combine date and time
-        start_datetime = timezone.make_aware(
-            datetime.strptime(f"{start_date} {start_time}", '%Y-%m-%d %H:%M')
-        )
-        end_datetime = timezone.make_aware(
-            datetime.strptime(f"{end_date} {end_time}", '%Y-%m-%d %H:%M')
-        )
-        
-        # Handle recurring pattern
-        recurring_pattern = None
-        if is_recurring:
-            recurring_pattern = {
-                'monday': request.POST.get('monday') == 'on',
-                'tuesday': request.POST.get('tuesday') == 'on',
-                'wednesday': request.POST.get('wednesday') == 'on',
-                'thursday': request.POST.get('thursday') == 'on',
-                'friday': request.POST.get('friday') == 'on',
-                'saturday': request.POST.get('saturday') == 'on',
-                'sunday': request.POST.get('sunday') == 'on',
-            }
-        
-        plan = StudyPlan.objects.create(
-            user=request.user,
-            title=title,
-            description=description,
-            subject=subject,
-            start_date=start_datetime,
-            end_date=end_datetime,
-            priority=priority,
-            estimated_hours=estimated_hours,
-            is_recurring=is_recurring,
-            recurring_pattern=recurring_pattern,
-        )
-        
-        messages.success(request, f'Study plan "{title}" created successfully!')
-        return redirect('study-planner')
-    
-    return render(request, 'base/create_study_plan.html')
+        fields, error = _plan_from_post(request)
+        if error:
+            messages.error(request, error)
+        elif plan:
+            moved = plan.start_date != fields['start_date'] or plan.reminder != fields['reminder']
+            for name, value in fields.items():
+                setattr(plan, name, value)
+            if moved:
+                plan.notification_sent = False
+            if plan.status == 'overdue' and plan.end_date > timezone.now():
+                plan.status = 'pending'
+            plan.save()
+            messages.success(request, f'"{plan.title}" updated.')
+            return redirect(f"{reverse('study-planner')}?date={timezone.localtime(plan.start_date):%Y-%m-%d}")
+        else:
+            recurrence = request.POST.get('recurrence', 'none')
+            offsets = _repeat_offsets(recurrence, fields['start_date'])
+            repeat = {'is_recurring': bool(offsets),
+                      'recurring_pattern': {'repeat': recurrence} if offsets else None}
+            for days in [0] + offsets:
+                shift = timedelta(days=days)
+                StudyPlan.objects.create(user=request.user, **{
+                    **fields, **repeat,
+                    'start_date': fields['start_date'] + shift,
+                    'end_date': fields['end_date'] + shift,
+                })
+            count = len(offsets) + 1
+            messages.success(request, f'"{fields["title"]}" added to your planner'
+                             + (f' on {count} days.' if count > 1 else '.'))
+            return redirect(f"{reverse('study-planner')}?date={timezone.localtime(fields['start_date']):%Y-%m-%d}")
+
+    used = StudyPlan.objects.filter(user=request.user).values_list('subject', flat=True).distinct()[:20]
+    common = ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'Computer Science', 'Programming',
+              'English', 'History', 'Geography', 'Economics']
+    return render(request, 'base/create_study_plan.html', {
+        'plan': plan, 'edit_mode': plan is not None,
+        'chosen': plan or StudyPlan(priority=2, break_reminder=25, break_duration=5, focus_music='none'),
+        'subjects': sorted(set(used) | set(common)),
+        **PLAN_CHOICES,
+    })
+
 
 @login_required
 def edit_study_plan(request, plan_id):
-    """Edit a study plan"""
-    plan = get_object_or_404(StudyPlan, id=plan_id, user=request.user)
-    
-    if request.method == 'POST':
-        plan.title = request.POST.get('title')
-        plan.description = request.POST.get('description')
-        plan.subject = request.POST.get('subject')
-        
-        start_date = request.POST.get('start_date')
-        start_time = request.POST.get('start_time')
-        end_date = request.POST.get('end_date')
-        end_time = request.POST.get('end_time')
-        
-        plan.start_date = timezone.make_aware(
-            datetime.strptime(f"{start_date} {start_time}", '%Y-%m-%d %H:%M')
-        )
-        plan.end_date = timezone.make_aware(
-            datetime.strptime(f"{end_date} {end_time}", '%Y-%m-%d %H:%M')
-        )
-        
-        plan.priority = request.POST.get('priority')
-        plan.estimated_hours = request.POST.get('estimated_hours')
-        plan.status = request.POST.get('status')
-        
-        plan.save()
-        messages.success(request, 'Plan updated successfully!')
-        return redirect('study-planner')
-    
-    return render(request, 'base/edit_study_plan.html', {'plan': plan})
+    return redirect(f"{reverse('create-study-plan')}?edit={plan_id}")
+
 
 @login_required
 def delete_study_plan(request, plan_id):
-    """Delete a study plan"""
-    plan = get_object_or_404(StudyPlan, id=plan_id, user=request.user)
-    
-    if request.method == 'POST':
-        plan.delete()
-        messages.success(request, 'Plan deleted successfully!')
-        return JsonResponse({'success': True})
-    
-    return render(request, 'base/delete_study_plan.html', {'plan': plan})
+    if request.method != 'POST':
+        return redirect('study-planner')
+    get_object_or_404(StudyPlan, id=plan_id, user=request.user).delete()
+    return JsonResponse({'success': True})
 
 @login_required
 def update_plan_status(request, plan_id):
-    """Update plan status (mark as complete/in progress)"""
     if request.method == 'POST':
         plan = get_object_or_404(StudyPlan, id=plan_id, user=request.user)
         status = request.POST.get('status')
@@ -1472,7 +1129,6 @@ def update_plan_status(request, plan_id):
 
 @login_required
 def start_study_session(request, plan_id=None):
-    """Start a study session (timer)"""
     if request.method == 'POST':
         subject = request.POST.get('subject')
         plan = None
@@ -1498,16 +1154,16 @@ def start_study_session(request, plan_id=None):
 
 @login_required
 def end_study_session(request, session_id):
-    """End a study session and record duration"""
     if request.method == 'POST':
         session = get_object_or_404(StudySession, id=session_id, user=request.user)
         
+        if session.end_time:
+            return JsonResponse({'success': True, 'duration': session.duration})
         session.end_time = timezone.now()
-        duration = (session.end_time - session.start_time).total_seconds() / 60
+        duration = min(720, (session.end_time - session.start_time).total_seconds() / 60)
         session.duration = int(duration)
         session.save()
         
-        # Update plan's actual hours if linked
         if session.plan:
             session.plan.actual_hours += duration / 60
             session.plan.save()
@@ -1521,7 +1177,6 @@ def end_study_session(request, session_id):
 
 @login_required
 def calendar_data(request):
-    """Get calendar data for full calendar display"""
     user = request.user
     start = request.GET.get('start')
     end = request.GET.get('end')
@@ -1553,177 +1208,85 @@ def calendar_data(request):
 
 
 @login_required
-
-
 def api_today_plans(request):
-    """API endpoint for today's plans"""
-    if not request.user.is_authenticated:
-        return JsonResponse({'plans': []})
-    
-    today = timezone.now().date()
     plans = StudyPlan.objects.filter(
         user=request.user,
-        start_date__date=today,
-        status='pending'
-    ).order_by('start_date')
-    
-    plans_data = []
-    for plan in plans:
-        plans_data.append({
-            'id': plan.id,
-            'title': plan.title,
-            'subject': plan.subject,
-            'start_time': plan.start_date.strftime('%I:%M %p'),
-            'end_time': plan.end_date.strftime('%I:%M %p'),
-        })
-    
-    return JsonResponse({'plans': plans_data})
+        start_date__date=timezone.localdate(),
+    ).exclude(status='completed').order_by('start_date')
+    return JsonResponse({'plans': [{
+        'id': plan.id,
+        'title': plan.title,
+        'subject': plan.subject,
+        'start_time': timezone.localtime(plan.start_date).strftime('%I:%M %p'),
+        'end_time': timezone.localtime(plan.end_date).strftime('%I:%M %p'),
+    } for plan in plans]})
 
+
+def _study_stats(user):
+    data = study.collect(user)
+    today = timezone.localdate()
+    monday = today - timedelta(days=today.weekday())
+    week_minutes = sum(m for d, m in data['by_day'].items() if d >= monday)
+    todays = StudyPlan.objects.filter(user=user, start_date__date=today)
+    return {
+        'today_minutes': data['by_day'].get(today, 0),
+        'week_minutes': week_minutes,
+        'total_hours': round(data['total_minutes'] / 60, 1),
+        'plans_today': todays.count(),
+        'completed_today': todays.filter(status='completed').count(),
+        'upcoming_count': StudyPlan.objects.filter(
+            user=user, start_date__gt=timezone.now(), status='pending').count(),
+        'completed_plans': data['plans_done'],
+        'current_streak': study.streak(data['by_day']),
+        'level': study.level_for(data['xp']),
+    }
+
+
+@login_required
 def api_weekly_stats(request):
-    """API endpoint for weekly stats"""
-    if not request.user.is_authenticated:
-        return JsonResponse({'total_hours': 0, 'total_plans': 0})
-    
-    # Get start of week (Monday)
-    today = timezone.now().date()
-    start_of_week = today - timedelta(days=today.weekday())
-    end_of_week = start_of_week + timedelta(days=6)
-    
-    # Get completed plans this week
-    completed_plans = StudyPlan.objects.filter(
-        user=request.user,
-        status='completed',
-        end_date__date__gte=start_of_week,
-        end_date__date__lte=end_of_week
-    )
-    
-    total_hours = 0
-    for plan in completed_plans:
-        duration = plan.end_date - plan.start_date
-        total_hours += duration.total_seconds() / 3600
-    
+    today = timezone.localdate()
+    monday = today - timedelta(days=today.weekday())
     return JsonResponse({
-        'total_hours': round(total_hours, 1),
-        'total_plans': completed_plans.count()
+        'total_hours': round(_study_stats(request.user)['week_minutes'] / 60, 1),
+        'total_plans': StudyPlan.objects.filter(
+            user=request.user, status='completed',
+            end_date__date__gte=monday, end_date__date__lte=monday + timedelta(days=6)).count(),
     })
 
+
+@login_required
 def api_study_stats(request):
-    """API endpoint for study stats"""
-    if not request.user.is_authenticated:
-        return JsonResponse({
-            'today_minutes': 0,
-            'week_minutes': 0,
-            'plans_today': 0,
-            'upcoming_count': 0,
-            'total_hours': 0,
-            'completed_plans': 0,
-            'current_streak': 0
-        })
-    
-    today = timezone.now().date()
-    
-    # Today's study time
-    today_plans = StudyPlan.objects.filter(
-        user=request.user,
-        start_date__date=today,
-        status='completed'
-    )
-    today_minutes = 0
-    for plan in today_plans:
-        duration = plan.end_date - plan.start_date
-        today_minutes += duration.total_seconds() / 60
-    
-    # This week's study time
-    start_of_week = today - timedelta(days=today.weekday())
-    week_plans = StudyPlan.objects.filter(
-        user=request.user,
-        status='completed',
-        end_date__date__gte=start_of_week
-    )
-    week_minutes = 0
-    for plan in week_plans:
-        duration = plan.end_date - plan.start_date
-        week_minutes += duration.total_seconds() / 60
-    
-    # Counts
-    plans_today = StudyPlan.objects.filter(
-        user=request.user,
-        start_date__date=today
-    ).count()
-    
-    upcoming_count = StudyPlan.objects.filter(
-        user=request.user,
-        start_date__gt=timezone.now(),
-        status='pending'
-    ).count()
-    
-    # Calculate streak (simplified)
-    current_streak = 0
-    check_date = today
-    while True:
-        has_plan = StudyPlan.objects.filter(
-            user=request.user,
-            status='completed',
-            end_date__date=check_date
-        ).exists()
-        if has_plan:
-            current_streak += 1
-            check_date -= timedelta(days=1)
-        else:
-            break
-    
-    return JsonResponse({
-        'today_minutes': round(today_minutes),
-        'week_minutes': round(week_minutes),
-        'plans_today': plans_today,
-        'upcoming_count': upcoming_count,
-        'total_hours': round(week_minutes / 60, 1),
-        'completed_plans': week_plans.count(),
-        'current_streak': current_streak
-    })
+    return JsonResponse(_study_stats(request.user))
 
+
+@login_required
 def check_plan_reminders(request):
-    """Check and send reminders for upcoming plans"""
-    if not request.user.is_authenticated:
-        return JsonResponse({'reminders_sent': []})
-    
     now = timezone.now()
-    reminders_sent = []
-    
-    # Find plans starting in the next hour with reminders
-    plans = StudyPlan.objects.filter(
-        user=request.user,
-        start_date__gt=now,
-        start_date__lt=now + timedelta(hours=1),
-        reminder__gt=0,
-        notification_sent=False
-    )
-    
-    for plan in plans:
-        reminder_minutes = plan.reminder
-        notification_time = plan.start_date - timedelta(minutes=reminder_minutes)
-        
-        # If it's time to send (within 1 minute of target)
-        if abs((notification_time - now).total_seconds()) < 60:
-            reminders_sent.append({
+    due = []
+    for plan in StudyPlan.objects.filter(
+        user=request.user, status='pending', notification_sent=False,
+        reminder__gt=0, start_date__gt=now, start_date__lt=now + timedelta(days=7),
+    ):
+        if plan.start_date - timedelta(minutes=plan.reminder) <= now:
+            due.append({
                 'id': plan.id,
                 'title': plan.title,
-                'time': plan.start_date.strftime('%I:%M %p')
+                'minutes_until': max(1, round((plan.start_date - now).total_seconds() / 60)),
             })
             plan.notification_sent = True
-            plan.save()
-    
-    return JsonResponse({'reminders_sent': reminders_sent})
+            plan.save(update_fields=['notification_sent'])
+    return JsonResponse({'reminders': due})
 
+
+@login_required
 def mark_plan_complete(request, plan_id):
-    """Mark a study plan as complete"""
-    if not request.user.is_authenticated:
-        return JsonResponse({'success': False, 'error': 'Not authenticated'})
-    
-    try:
-        plan = StudyPlan.objects.get(id=plan_id, user=request.user)
-        plan.status = 'completed'
-        plan.save()
-        return JsonResponse({'success': True})
-    except StudyPlan.DoesNotExist:
-        return JsonResponse({'success': False, 'error': 'Plan not found'})
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'POST required'}, status=405)
+    plan = get_object_or_404(StudyPlan, id=plan_id, user=request.user)
+    before = study.level_for(study.collect(request.user)['xp'])['level']
+    gained = study.plan_xp(plan) if plan.status != 'completed' else 0
+    plan.status = 'completed'
+    plan.save()
+    level = study.level_for(study.collect(request.user)['xp'])
+    return JsonResponse({'success': True, 'xp': gained, 'level': level,
+                         'leveled_up': level['level'] > before})

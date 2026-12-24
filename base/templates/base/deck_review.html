@@ -1,0 +1,55 @@
+{% extends 'main.html' %}
+{% block title %}Review {{ deck.title }}{% endblock %}
+{% block content %}
+<main class="container slim">
+  <div class="row between" style="margin-bottom:22px"><a class="btn btn--quiet btn--small" href="{% url 'deck' deck.id %}">{% include 'i.html' with n='left' %}{{ deck.title }}</a><span class="muted num" id="count"></span></div>
+  <div class="meter" style="margin-bottom:26px"><i id="bar" style="--v:0;transition:width .4s"></i></div>
+  <div id="stage">
+    <button class="flip" id="flip" aria-live="polite"><span class="flip-in"><span class="flip-side" id="front"></span><span class="flip-side" id="back"></span></span></button>
+    <p class="muted" id="hint" style="text-align:center;margin-top:24px">Say the answer, then turn the card over. Space works too.</p>
+    <div class="grades" id="grades" hidden><button class="btn" data-g="0">Again<small>1</small></button><button class="btn" data-g="1">Hard<small>2</small></button><button class="btn btn--main" data-g="2">Good<small>3</small></button><button class="btn" data-g="3">Easy<small>4</small></button></div>
+  </div>
+  <div class="empty" id="done" hidden><h3 id="doneTitle"></h3><p id="doneText"></p><a class="btn btn--main" href="{% url 'decks' %}">Back to decks</a></div>
+</main>
+{% endblock %}
+{% block scripts %}
+{{ cards|json_script:"cardData" }}
+<script>
+(() => {
+  const queue = JSON.parse($('#cardData').textContent), total = queue.length, own = {{ owner|yesno:'true,false' }};
+  const flip = $('#flip'), seen = new Set(); let right = 0, busy = false;
+  function show() {
+    $('#count').textContent = queue.length ? `${queue.length} left` : ''; $('#bar').style.setProperty('--v', total ? (total - new Set(queue.map(c => c.id)).size) / total * 100 : 100);
+    if (!queue.length) {
+      $('#stage').hidden = true; $('#done').hidden = false;
+      $('#doneTitle').textContent = total ? 'Deck done' : 'Nothing due';
+      $('#doneText').textContent = total ? `${right} of ${total} right first time.` : 'Your cards are resting. Come back when they are due.';
+      if (total) celebrate(); return;
+    }
+    flip.classList.remove('turned', 'leave', 'again'); $('#grades').hidden = true; $('#hint').hidden = false;
+    $('#front').textContent = queue[0].front; $('#back').textContent = ''; $('#back').setAttribute('aria-hidden', 'true');
+  }
+  function turn() {
+    if (busy || !queue.length) return;
+    $('#back').textContent = queue[0].back; $('#back').removeAttribute('aria-hidden');
+    flip.classList.toggle('turned'); $('#grades').hidden = false; $('#hint').hidden = true;
+  }
+  async function grade(g) {
+    if (busy || $('#grades').hidden) return; busy = true;
+    const c = queue[0];
+    if (own) try { await post(`/flashcard/${c.id}/grade/`, { grade: g }); } catch { busy = false; return showToast('That answer was not saved. Try again.', 'error'); }
+    if (!seen.has(c.id) && g > 0) right++; seen.add(c.id);
+    flip.classList.add('leave'); flip.classList.toggle('again', g === 0);
+    setTimeout(() => { queue.shift(); if (g === 0) queue.splice(Math.min(3, queue.length), 0, c); const inner = $('.flip-in'); inner.style.transition = 'none'; show(); void inner.offsetWidth; inner.style.transition = ''; busy = false; }, isStill() ? 0 : 260);
+  }
+  flip.onclick = turn;
+  $('#grades').onclick = e => { const b = e.target.closest('[data-g]'); if (b) grade(+b.dataset.g); };
+  document.addEventListener('keydown', e => {
+    if (document.querySelector('dialog[open]')) return;
+    if (e.code === 'Space' && !e.target.closest('button:not(#flip), a, input')) { e.preventDefault(); turn(); }
+    if ('1234'.includes(e.key)) grade(+e.key - 1);
+  });
+  show();
+})();
+</script>
+{% endblock %}

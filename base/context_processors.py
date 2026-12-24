@@ -1,10 +1,10 @@
-from .models import Notification
-
 def notification_count(request):
-    if request.user.is_authenticated:
-        notifications = request.user.notifications.filter(is_read=False)
-        return {
-            'notifications': notifications,
-            'notification_count': notifications.count()
-        }
-    return {}
+    user = getattr(request, 'user', None)
+    if user is None or not user.is_authenticated:
+        return {}
+    unread = user.notifications.filter(is_read=False)
+    return {
+        'arriving': request.session.pop('arriving', False),
+        'nav_notifications': unread.select_related('sender', 'room')[:8],
+        'notification_count': unread.count(),
+    }

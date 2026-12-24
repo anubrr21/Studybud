@@ -1,0 +1,36 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Focus{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="focus-page">
+    <section style="text-align:center">
+      <h1 class="sr">Focus session</h1>
+      <div class="dial" id="dial">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><g class="ticks" id="ticks"></g></svg>
+        <div class="dial-mid"><span class="muted" id="phase">Focus</span><span class="dial-time" id="time" role="timer">25:00</span><span class="muted small" id="round">Block 1 of 4</span></div>
+      </div>
+      <div class="focus-controls">
+        <button class="icon-btn" id="reset" style="width:54px;height:54px" aria-label="Start this block over" title="Start over">{% include 'i.html' with n='reset' %}</button>
+        <button class="btn btn--main" id="go"></button>
+        <button class="icon-btn" id="skip" style="width:54px;height:54px" aria-label="Finish this block now" title="Finish now">{% include 'i.html' with n='skip' %}</button>
+      </div>
+      <p class="muted small" style="margin-top:16px">Space starts and pauses.</p>
+    </section>
+    <aside class="focus-side side" style="gap:26px">
+      <section>
+        <div class="field"><label for="subject">Working on</label><input id="subject" list="subjects" maxlength="100" placeholder="Organic chemistry" value="{{ chosen.subject|default:'' }}" autocomplete="off"><datalist id="subjects">{% for s in recent_subjects %}<option value="{{ s }}">{% endfor %}</datalist></div>
+        {% if plans or chosen %}<div class="field"><label for="plan">Counts toward</label><select id="plan"><option value="">No plan</option>{% if chosen and chosen not in plans %}<option value="{{ chosen.id }}" data-subject="{{ chosen.subject }}">{{ chosen.title }}</option>{% endif %}{% for p in plans %}<option value="{{ p.id }}" data-subject="{{ p.subject }}">{{ p.title }}</option>{% endfor %}</select></div>{% endif %}
+        <div class="chips" id="lengths"><button class="chip" data-work="25" data-rest="5">25 / 5</button><button class="chip" data-work="50" data-rest="10">50 / 10</button><button class="chip" data-work="90" data-rest="20">90 / 20</button><button class="chip" id="custom">Custom</button></div>
+        <div class="row" id="customRow" hidden style="margin-top:12px"><label class="sr" for="cWork">Focus minutes</label><input class="input" id="cWork" type="number" min="1" max="180" placeholder="Focus"><label class="sr" for="cRest">Break minutes</label><input class="input" id="cRest" type="number" min="1" max="60" placeholder="Break"><button class="btn" id="cSet">Set</button></div>
+      </section>
+      <section><h2>Background sound</h2>
+        {% for key, name in sounds %}<label class="sound"><span>{{ name }}</span><input type="range" min="0" max="100" value="0" data-sound="{{ key }}"></label>{% endfor %}</section>
+      <section><h2>Today, <span id="todayTotal" class="num">{{ today_minutes }}</span> min</h2>
+        <div id="log">{% for s in sessions %}<div class="topic-line"><span style="color:inherit">{{ s.subject }}</span><span class="muted num">{{ s.duration }} min</span></div>{% endfor %}</div>
+        <p class="muted" id="noLog" {% if sessions %}hidden{% endif %}>Finished blocks are listed here.</p></section>
+    </aside>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/focus.js' %}" data-plan="{{ chosen.id|default:'' }}" data-break="{{ chosen.break_duration|default:'' }}" data-work="{{ chosen.break_reminder|default:'' }}" data-sound="{{ chosen.focus_music|default:'' }}"></script>{% endblock %}

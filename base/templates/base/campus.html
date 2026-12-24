@@ -1,0 +1,8 @@
+<div class="campus" id="campus">
+  <svg class="campus-clock" viewBox="0 0 74 74" aria-hidden="true"><path d="M7 74V37a30 30 0 0 1 60 0v37z" fill="var(--building)"/><circle cx="37" cy="37" r="21" fill="var(--window)"/><g stroke="var(--building)" stroke-width="3" stroke-linecap="round"><path id="hourHand" d="M37 37V26"/><path id="minuteHand" d="M37 37V21"/></g></svg>
+  <div class="campus-roof"></div>
+  <div class="campus-wall">
+    {% for room in campus %}<a data-room="{{ room.id }}" class="win {% if room.lit %}lit{% endif %}" style="--n:{{ forloop.counter0 }}" href="{% url 'room' room.id %}" aria-label="{{ room.name }}{% if room.lit %}, active today{% endif %}">{% if room.lit %}<svg class="head" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-reader"/></svg>{% endif %}<span class="win-tip">{{ room.name|truncatechars:48 }}</span></a>{% endfor %}{% for n in dark_windows %}<span class="win"></span>{% endfor %}
+  </div>
+  <p class="campus-ground"><span>Each window is a study room.</span>{% if request.user.is_authenticated %}<span class="here" id="here" hidden></span>{% endif %}<span><span id="litCount">{{ lit_count }}</span> lit today</span></p>
+</div>

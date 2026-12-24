@@ -1,9 +1,28 @@
 from django.urls import path
-from . import views
+from . import views, study_views, chat_views
 from django.contrib.auth import views as auth_views
 from django.views.generic.base import RedirectView
 
 urlpatterns = [
+    path('api/weekly-goal/', study_views.set_goal, name='set-goal'),
+    path('chats/', chat_views.chats, name='chats'),
+    path('chat/<int:chat_id>/', chat_views.chats, name='chat-detail'),
+    path('start-chat/<int:user_id>/', chat_views.start_chat, name='start-chat'),
+    path('join/<str:token>/', chat_views.join_group, name='join-group'),
+    path('chat-file/<int:message_id>/', chat_views.chat_file, name='chat-file'),
+    path('api/unread-chats-count/', chat_views.unread, name='unread-chats-count'),
+    path('api/chats/search/', chat_views.search, name='search-chats'),
+    path('api/chats/group/', chat_views.create_group, name='create-group'),
+    path('api/chats/forward/<int:message_id>/', chat_views.forward, name='chat-forward'),
+    path('api/chats/<int:chat_id>/', chat_views.row, name='chat-row'),
+    path('api/chats/<int:chat_id>/history/', chat_views.history, name='chat-history'),
+    path('api/chats/<int:chat_id>/extras/', chat_views.extras, name='chat-extras'),
+    path('api/chats/<int:chat_id>/set/', chat_views.settings, name='chat-settings'),
+    path('api/chats/<int:chat_id>/theme/', chat_views.theme, name='update-chat-theme'),
+    path('api/chats/<int:chat_id>/poll/', chat_views.poll, name='chat-poll'),
+    path('api/chats/<int:chat_id>/upload/start/', chat_views.start_upload, name='start-chat-upload'),
+    path('api/chats/<int:chat_id>/upload/', chat_views.upload, name='upload-chat-file'),
+    path('api/chats/<int:chat_id>/group/<str:action>/', chat_views.group, name='chat-group'),
     path('login/', views.loginPage, name="login"),
     path('logout/', views.logoutUser, name="logout"),
     path('register/', views.registerPage, name="register"),
@@ -30,7 +49,6 @@ urlpatterns = [
     path('verify-email/<int:user_id>/', views.verify_email, name='verify-email'),
     path('resend-verification/<int:user_id>/', views.resend_verification, name='resend-verification'),
     
-    # Password reset URLs
   
      path('password-reset/', 
      views.CustomPasswordResetView.as_view(), 
@@ -51,14 +69,7 @@ urlpatterns = [
              template_name='base/password_reset_complete.html'
          ), name='password_reset_complete'),
     path('all-rooms/', views.all_rooms, name='all-rooms'),
-    path('chats/', views.chats_list, name='chats'),
-    path('chat/<int:chat_id>/', views.chat_detail, name='chat-detail'),
-    path('start-chat/<int:user_id>/', views.start_chat, name='start-chat'),
-    path('chat/<int:chat_id>/update-theme/', views.update_chat_theme, name='update-chat-theme'),
-    path('api/search-chats/', views.search_chats, name='search-chats'),
-    path('api/unread-chats-count/', views.get_unread_chats_count, name='unread-chats-count'),
     path('api/search-users/', views.search_users, name='search-users'),
-    path('chat/<int:chat_id>/upload/', views.upload_chat_file, name='upload-chat-file'),
     path('favicon.ico', RedirectView.as_view(url='/static/images/avatar.svg', permanent=True)),
     path('assets/favicon.ico', RedirectView.as_view(url='/static/images/avatar.svg', permanent=True)),
     path('about-us/', views.about_us, name='about-us'),
@@ -81,4 +92,14 @@ path('api/today-plans/', views.api_today_plans, name='api-today-plans'),
     path('check-plan-reminders/', views.check_plan_reminders, name='check-plan-reminders'),
     path('mark-plan-complete/<int:plan_id>/', views.mark_plan_complete, name='mark-plan-complete'),
 
+    path('focus/', study_views.focus, name='focus'),
+    path('api/focus/log/', study_views.log_focus, name='log-focus'),
+    path('insights/', study_views.insights, name='insights'),
+    path('flashcards/', study_views.decks, name='decks'),
+    path('flashcards/<int:pk>/', study_views.deck_detail, name='deck'),
+    path('flashcards/<int:pk>/review/', study_views.deck_review, name='deck-review'),
+    path('flashcards/<int:pk>/<str:action>/', study_views.deck_action, name='deck-action'),
+    path('flashcard/<int:pk>/grade/', study_views.grade_card, name='grade-card'),
+    path('flashcard/<int:pk>/delete/', study_views.delete_card, name='delete-card'),
+    path('api/quick-search/', study_views.quick_search, name='quick-search'),
 ]

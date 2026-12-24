@@ -1,26 +1,28 @@
 from pathlib import Path
 import os
 import dj_database_url
-from django.urls import reverse_lazy
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Email settings for Django
-# SECURITY
-SECRET_KEY = os.environ.get('SECRET_KEY')
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
+SECRET_KEY = os.environ.get('SECRET_KEY') or ('local-development-only' if DEBUG else None)
 ALLOWED_HOSTS = ['*']
 
-# Brevo Email Configuration - API only (no SMTP)
-BREVO_API_KEY = os.environ.get('BREVO_SMTP_KEY')  # Same key works for API
+ON_VERCEL = bool(os.environ.get('VERCEL'))
+SITE_URL = os.environ.get('SITE_URL') or (
+    f"https://{os.environ['VERCEL_PROJECT_PRODUCTION_URL']}" if os.environ.get('VERCEL_PROJECT_PRODUCTION_URL')
+    else 'https://studybud-kxsv.onrender.com')
+REDIS_URL = os.environ.get('REDIS_URL') or os.environ.get('KV_URL')
+
+BREVO_API_KEY = os.environ.get('BREVO_SMTP_KEY')
 DEFAULT_FROM_EMAIL = 'StudyBud <no-reply@studybud.com>'
 LOGIN_URL = '/login/'
+PASSWORD_RESET_TIMEOUT = 24 * 3600
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/'
-LOGIN_URL = reverse_lazy('login')
 
-# APPLICATIONS
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -32,6 +34,8 @@ INSTALLED_APPS = [
     'corsheaders',
     'channels',
 ]
+if ON_VERCEL:
+    INSTALLED_APPS.remove('daphne')
 AUTH_USER_MODEL = 'base.User'
 
 MIDDLEWARE = [
@@ -70,7 +74,8 @@ if os.environ.get("DATABASE_URL"):
     DATABASES = {
         "default": dj_database_url.config(
             default=os.environ.get("DATABASE_URL"),
-            conn_max_age=600,
+            conn_max_age=0 if ON_VERCEL else 600,
+            disable_server_side_cursors=ON_VERCEL,
             ssl_require=True,
         )
     }
@@ -82,7 +87,6 @@ else:
         }
     }
 
-# PASSWORD VALIDATION
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
@@ -90,54 +94,55 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
-# INTERNATIONALIZATION
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = 'Asia/Kolkata'  # Changed to Indian timezone for better notification timing
+TIME_ZONE = 'Asia/Kolkata'
 USE_I18N = True
 USE_TZ = True
 
-# STATIC FILES
 STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 
-# Add these MIME types to ensure JavaScript files are served correctly
 import mimetypes
 mimetypes.add_type("application/javascript", ".js", True)
 mimetypes.add_type("text/javascript", ".js", True)
 
-# CHANNELS (WebSockets)
-CHANNEL_LAYERS = {
-    "default": {
-        "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {
-            "hosts": [os.environ.get("REDIS_URL", "redis://localhost:6379")],
+if REDIS_URL:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.pubsub.RedisPubSubChannelLayer",
+            "CONFIG": {"hosts": [REDIS_URL]},
         },
-    },
-}
+    }
+else:
+    CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 
-# MEDIA (Cloudinary) - Keep as is
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CORS_ALLOW_ALL_ORIGINS = True
 
 MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+STORAGES = {
+    'default': {'BACKEND': 'base.storage.BlobStorage' if os.environ.get('BLOB_STORE_ID') or os.environ.get('BLOB_READ_WRITE_TOKEN')
+                else 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+}
+MAX_UPLOAD = 100 * 1024 * 1024
 
 ASGI_APPLICATION = 'studybud.asgi.application'
 
 CSRF_TRUSTED_ORIGINS = [
     "https://studybud-kxsv.onrender.com",
+    SITE_URL,
 ]
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
-# OneSignal Configuration
 ONESIGNAL_APP_ID = "9a9d316f-aaeb-4eca-95ee-c70a32e1b3d1"
-ONESIGNAL_REST_API_KEY = os.environ.get('ONESIGNAL_REST_API_KEY')  # Add this to your environment variables
+ONESIGNAL_REST_API_KEY = os.environ.get('ONESIGNAL_REST_API_KEY')
 
-# Security Settings for Service Workers
 if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_BROWSER_XSS_FILTER = True
@@ -145,5 +150,4 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
     X_FRAME_OPTIONS = 'DENY'
 
-# Allow serving .js files with correct MIME type
-SECURE_CONTENT_TYPE_NOSNIFF = False  # Temporarily disable to test service workers
+SECURE_CONTENT_TYPE_NOSNIFF = False
