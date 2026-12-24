@@ -2,3 +2,4 @@ media/
 
 .vercel
 .env*
+/db.sqlite3
