@@ -1,0 +1,20 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}{{ plan.subject }} exam{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>{{ plan.subject }}</h1><p>{{ plan.exam_on|date:'l, j F' }}. {% if f.days %}{{ f.days }} day{{ f.days|pluralize }} to go.{% else %}{% if f.left %}This is it. Good luck.{% else %}You covered everything.{% endif %}{% endif %}</p></div>
+    {% if f.left and f.days %}<a class="btn btn--main" href="{% url 'focus' %}?subject={{ plan.subject|urlencode }}">{% include 'i.html' with n='play' %}{% if f.today_left %}Study {{ f.today_left }} min today{% else %}Get ahead{% endif %}</a>{% endif %}</div>
+  {% if f.missed %}<p class="moved">{% include 'i.html' with n='reset' %}You missed {{ f.missed }} day{{ f.missed|pluralize }}, so the plan moved around it. It’s now {{ f.quota }} minutes a day.</p>{% endif %}
+  {% if f.heavy %}<p class="moved">{% include 'i.html' with n='alert' %}That’s more than 4 hours a day. Consider trimming a few topics to the essentials.</p>{% endif %}
+  {% if f.days %}<section class="futures" id="futures"></section>{% endif %}
+  <div class="two" style="margin-top:36px">
+    <section><h2 style="margin-bottom:14px">Day by day</h2><ol class="exam-list">{% for d in f.plan %}<li {% if forloop.first %}class="is-today"{% endif %}><time><b>{{ d.day|date:'D' }}</b>{{ d.day|date:'j M' }}</time><div>{% if d.revise %}<span class="revise">Revise everything</span>{% else %}{% for p in d.parts %}<span>{{ p.topic }}<em class="num">{{ p.min }} min</em></span>{% empty %}<span class="muted">{% if forloop.first and f.did %}Done for today, {{ f.did }} minutes{% else %}Free{% endif %}</span>{% endfor %}{% endif %}</div></li>{% endfor %}<li class="exam-day"><time><b>{{ plan.exam_on|date:'D' }}</b>{{ plan.exam_on|date:'j M' }}</time><div><span>Exam day</span></div></li></ol></section>
+    <section class="panel"><h2>Topics</h2><p class="muted small" style="margin-bottom:12px">Focus on {{ plan.subject }} and the minutes fill these in order. Tick one if you already know it.</p>
+      {% for t in topics %}<div class="topic-row {% if t.spent >= t.minutes %}done{% endif %}"><form method="post" action="{% url 'exam-topic' t.id %}">{% csrf_token %}<button class="tick" aria-label="{% if t.spent >= t.minutes %}Mark {{ t.title }} as not done{% else %}Mark {{ t.title }} as done{% endif %}">{% if t.spent >= t.minutes %}{% include 'i.html' with n='check' %}{% endif %}</button></form><span><b>{{ t.title }}</b><small class="num">{{ t.spent }} of {{ t.minutes }} min</small></span><form method="post" action="{% url 'exam-topic' t.id %}">{% csrf_token %}<input type="hidden" name="do" value="remove"><button class="icon-btn" aria-label="Remove {{ t.title }}">{% include 'i.html' with n='x' %}</button></form></div>{% endfor %}
+      <form method="post" action="{% url 'exam-topics' plan.id %}" style="margin-top:18px">{% csrf_token %}<div class="field"><label for="more">Add topics</label><textarea id="more" name="syllabus" rows="3" placeholder="One per line" required></textarea></div><button class="btn btn--small">Add</button></form></section>
+  </div>
+  <form method="post" action="{% url 'exam-remove' plan.id %}" style="margin-top:30px" onsubmit="return confirm('Delete this exam plan? Your study minutes stay.')">{% csrf_token %}<button class="btn btn--quiet btn--small">Delete this plan</button></form>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"examData" }}<script src="{% static 'js/exam.js' %}"></script>{% endblock %}

@@ -1,0 +1,11 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Teach your Buddy{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Teach your Buddy</h1><p>If you can explain it out loud, you know it.</p></div></div>
+  <section class="class" id="class" data-step="ask"><div class="pupil" id="pupil"></div><div class="lesson" id="lesson"></div></section>
+  <div class="two" style="margin-top:44px"><section><h2 style="margin-bottom:14px">Your lessons</h2><div id="mine"></div></section><section><h2 style="margin-bottom:14px">From friends</h2><div id="friends"></div></section></div>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"teachData" }}<script src="{% static 'js/teach.js' %}"></script>{% endblock %}

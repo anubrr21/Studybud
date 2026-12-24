@@ -1,0 +1,8 @@
+(() => {
+  const d = JSON.parse($('#examData').textContent), box = $('#futures'); if (!box) return;
+  const FEEL = p => p >= 100 ? ['happy', 'Walks in calm. Everything covered.'] : p >= 75 ? ['calm', 'Mostly ready. A few gaps left.'] : p >= 45 ? ['sleepy', 'Up at 2 am the night before.'] : ['asleep', 'Has never seen page 40 before.'];
+  const card = (f, title, cls) => { const [m, line] = FEEL(f.percent); return `<article class="fate ${cls}"><div class="portal"><i></i><i></i>${Buddy.html({ ...d.buddy, m })}</div><p>${title}</p><b class="num">${f.percent}%</b><small>covered by exam day</small><p class="feel">${line}${f.percent >= 100 && f.days ? ` Done in ${f.days} day${f.days > 1 ? 's' : ''}.` : ''}</p></article>`; };
+  const X = i => 40 + i / Math.max(1, d.days) * 640, Y = v => 210 - v / 100 * 180, path = f => f.line.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
+  const [a, b] = d.futures;
+  box.innerHTML = `${card(a, a.speed ? `At your pace, ${a.speed} min a day` : 'If nothing changes', 'now')}${card(b, `With 20 more minutes a day`, 'more')}<svg class="future-chart" viewBox="-34 0 734 240" role="img" aria-label="At your pace you cover ${a.percent}%. With 20 more minutes a day, ${b.percent}%."><path class="grid" d="M40 30H680M40 120H680M40 210H680"/><text x="32" y="35">100%</text><text x="32" y="125">50%</text><text x="32" y="215">0</text><path class="more" d="${path(b)}"/><path class="now" d="${path(a)}"/><circle class="more" cx="${X(d.days)}" cy="${Y(b.percent)}" r="7"/><circle class="now" cx="${X(d.days)}" cy="${Y(a.percent)}" r="7"/><text x="40" y="234" text-anchor="start">Today</text><text x="680" y="234">Exam</text></svg>`;
+})();

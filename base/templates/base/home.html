@@ -50,6 +50,16 @@
       <a href="{% url 'wrapped' %}">{% include 'i.html' with n='star' %}<span>Study Wrapped<small>Your week as a story</small></span></a>
     </div>
   </section>
+  <section class="arcade reveal" aria-label="More to play">
+    <a href="{% url 'heists' %}" style="--t:#2c2266"><span data-art="heist"></span><b>Heists</b><small>Crack a vault together</small></a>
+    <a href="{% url 'houses' %}" style="--t:#b8355f"><span data-art="houses"></span><b>Campus Wars</b><small>Four houses, one flag</small></a>
+    <a href="{% url 'adventures' %}" style="--t:#2b7a86"><span data-art="trip"></span><b>Adventures</b><small>Your Buddy explores</small></a>
+    <a href="{% url 'palace' %}" style="--t:#6b4a2a"><span data-art="palace"></span><b>Memory Palace</b><small>Dust off your cards</small></a>
+    <a href="{% url 'teach' %}" style="--t:#5a4ccc"><span data-art="teach"></span><b>Teach your Buddy</b><small>Explain it out loud</small></a>
+    <a href="{% url 'exams' %}" style="--t:#0c6f66"><span data-art="exam"></span><b>Time Machine</b><small>See your exam’s future</small></a>
+    <a href="{% url 'radio' %}" style="--t:#a8402c"><span data-art="radio"></span><b>Study Radio</b><small>One DJ, same beat</small></a>
+    <a href="{% url 'capsules' %}" style="--t:#7a3a9a"><span data-art="capsule"></span><b>Time capsules</b><small>Messages for later</small></a>
+  </section>
   {% else %}
   <section class="reveal" style="margin-bottom:56px">
     <div class="page-head"><div><h2>Pick where you study</h2><p>Eight places, each with its own weather. The whole site changes with you.</p></div></div>

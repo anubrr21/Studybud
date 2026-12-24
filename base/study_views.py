@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import nudges, study, world
+from . import nudges, play, study, world
 from .models import (CardReview, FlashDeck, Flashcard, Nudge, Room, StudyPlan,
                      StudySession, Topic, User)
 
@@ -71,8 +71,9 @@ def log_focus(request):
     data = study.collect(request.user)
     level = study.level_for(data['xp'])
     hits = world.earned(request.user, minutes, 'focus', subject, data)
+    extra = play.after_focus(request.user, minutes, subject, data)
     return JsonResponse({
-        'success': True, 'hits': hits, 'minutes': minutes, 'subject': subject, 'xp': minutes,
+        'success': True, **extra, 'hits': hits, 'minutes': minutes, 'subject': subject, 'xp': minutes,
         'today_minutes': data['by_day'].get(timezone.localdate(), 0),
         'streak': study.streak(data['by_day']),
         'level': level, 'leveled_up': level['level'] > before,

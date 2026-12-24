@@ -1,0 +1,11 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Memory Palace{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Memory Palace</h1><p>Every deck is a room and every card is something in it. What you know glows. What you’re forgetting gathers dust.</p></div></div>
+  {% if rooms %}<div class="mansion"><svg class="mansion-roof" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><path d="M0 14L12 0h76l12 14z"/></svg><div class="mansion-in" id="rooms"></div></div>
+  {% else %}<div class="empty"><h3>Your palace is empty</h3><p>Make a flashcard deck and it becomes the first room.</p><a class="btn btn--main" href="{% url 'decks' %}">Make a deck</a></div>{% endif %}
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"palaceData" }}<script src="{% static 'js/palace.js' %}"></script>{% endblock %}

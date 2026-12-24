@@ -1,5 +1,5 @@
 from django.urls import path
-from . import app_views, push_views, views, world_views, study_views, chat_views
+from . import app_views, play_views, push_views, views, world_views, study_views, chat_views
 from django.contrib.auth import views as auth_views
 from django.views.generic.base import RedirectView
 
@@ -34,6 +34,36 @@ urlpatterns = [
     path('api/campus/', world_views.campus_state, name='campus-state'),
     path('wave/<int:pk>/', world_views.wave, name='wave'),
     path('ghost/', world_views.ghost_page, name='ghost'),
+    path('heists/', play_views.heists, name='heists'),
+    path('heists/new/', play_views.heist_new, name='heist-new'),
+    path('heist/<int:pk>/', play_views.heist_page, name='heist'),
+    path('heist/<int:pk>/state/', play_views.heist_state, name='heist-state'),
+    path('heist/<int:pk>/<str:action>/', play_views.heist_do, name='heist-do'),
+    path('houses/', play_views.houses, name='houses'),
+    path('api/houses/', play_views.houses_state, name='houses-state'),
+    path('api/houses/join/', play_views.house_join, name='house-join'),
+    path('api/houses/target/', play_views.house_target, name='house-target'),
+    path('adventures/', play_views.adventures, name='adventures'),
+    path('palace/', play_views.palace, name='palace'),
+    path('palace/<int:pk>/', play_views.palace_room, name='palace-room'),
+    path('teach/', play_views.teach, name='teach'),
+    path('api/teach/', play_views.take_save, name='take-save'),
+    path('take/<int:pk>/', play_views.take_audio, name='take-audio'),
+    path('take/<int:pk>/<str:action>/', play_views.take_do, name='take-do'),
+    path('capsules/', play_views.capsules, name='capsules'),
+    path('api/capsules/', play_views.capsule_new, name='capsule-new'),
+    path('capsule/<int:pk>/open/', play_views.capsule_open, name='capsule-open'),
+    path('capsule/<int:pk>/audio/', play_views.capsule_audio, name='capsule-audio'),
+    path('capsule/<int:pk>/remove/', play_views.capsule_remove, name='capsule-remove'),
+    path('time-machine/', play_views.exams, name='exams'),
+    path('time-machine/new/', play_views.exam_new, name='exam-new'),
+    path('time-machine/<int:pk>/', play_views.exam_page, name='exam'),
+    path('time-machine/<int:pk>/remove/', play_views.exam_remove, name='exam-remove'),
+    path('time-machine/<int:pk>/topics/', play_views.exam_topics, name='exam-topics'),
+    path('time-machine/topic/<int:pk>/', play_views.exam_topic, name='exam-topic'),
+    path('radio/', play_views.radio, name='radio'),
+    path('room/<int:pk>/radio/', play_views.radio_set, name='radio-set'),
+    path('room/<int:pk>/shout/', play_views.shout, name='shout'),
     path('wrapped/', world_views.wrapped_page, name='wrapped'),
     path('manifest.webmanifest', app_views.manifest, name='manifest'),
     path('sw.js', app_views.service_worker, name='service-worker'),

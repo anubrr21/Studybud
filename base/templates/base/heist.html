@@ -1,0 +1,21 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}{{ heist.name }}{% endblock %}
+{% block content %}
+<main class="container">
+  <section class="vault-room" id="vault">
+    <header><div><h1>{{ heist.name }}</h1><p id="line" role="status"></p></div><div class="alarm" id="alarm"><span>Alarm <b class="num" id="alarmText">0</b></span><div class="hp"><i></i></div></div></header>
+    <div class="vault-mid">
+      <svg class="vault-door" viewBox="0 0 320 320" aria-hidden="true">
+        <defs><radialGradient id="steel"><stop stop-color="#8d86c9"/><stop offset="1" stop-color="#4a3f94"/></radialGradient></defs>
+        <circle cx="160" cy="160" r="150" fill="#120c33"/><g class="gold"><circle cx="160" cy="160" r="132" fill="#ffd257"/><path d="M96 208h40l-6-18h-28zM140 208h40l-6-18h-28zM184 208h40l-6-18h-28zM118 188h40l-6-18h-28zM162 188h40l-6-18h-28zM140 168h40l-6-18h-28z" fill="#d99a16"/></g>
+        <g class="vdoor"><circle cx="160" cy="160" r="134" fill="url(#steel)"/><g id="bolts"></g><circle cx="160" cy="160" r="96" fill="none" stroke="#2c2266" stroke-width="14"/><circle id="dial" cx="160" cy="160" r="96" fill="none" stroke="#ffd257" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 160 160)"/>
+          <g class="wheel" stroke="#d8d3ff" stroke-width="13" stroke-linecap="round"><path d="M160 108v104M115 134l90 52M205 134l-90 52"/><circle cx="160" cy="160" r="22" fill="#d8d3ff"/></g></g></svg>
+      <p class="vault-clock num" id="clock" role="timer"></p>
+    </div>
+    <div class="squad" id="crew"></div>
+  </section>
+  <div id="controls" class="arena-go"></div>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"heistData" }}<script src="{% static 'js/heist.js' %}"></script>{% endblock %}

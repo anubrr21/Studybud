@@ -494,6 +494,8 @@ class Buddy(models.Model):
     level = models.PositiveIntegerField(default=1)
     studied = models.DateField(null=True, blank=True)
     hidden = models.BooleanField(default=False)
+    house = models.PositiveSmallIntegerField(null=True, blank=True)
+    target = models.PositiveSmallIntegerField(default=0)
 
 
 class Boss(models.Model):
@@ -543,3 +545,118 @@ class Duel(models.Model):
 
     class Meta:
         ordering = ['-created']
+
+
+class Heist(models.Model):
+    STATES = (('waiting', 'Waiting'), ('running', 'Running'), ('won', 'Cracked'), ('lost', 'Caught'))
+
+    host = models.ForeignKey(User, on_delete=models.CASCADE, related_name='heists_hosted')
+    chat = models.ForeignKey(Chat, on_delete=models.CASCADE, related_name='heists')
+    name = models.CharField(max_length=60)
+    minutes = models.PositiveSmallIntegerField(default=50)
+    state = models.CharField(max_length=7, choices=STATES, default='waiting')
+    starts = models.BigIntegerField(default=0)
+    ends = models.BigIntegerField(default=0)
+    alarm = models.FloatField(default=0)
+    frozen = models.BigIntegerField(default=0)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']
+
+
+class HeistCrew(models.Model):
+    heist = models.ForeignKey(Heist, on_delete=models.CASCADE, related_name='crew')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='heists')
+    role = models.CharField(max_length=10)
+    seen = models.BigIntegerField(default=0)
+    away = models.BigIntegerField(default=0)
+    slips = models.PositiveSmallIntegerField(default=0)
+    used = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['id']
+        constraints = [models.UniqueConstraint(fields=['heist', 'user'], name='one_place_per_heist'),
+                       models.UniqueConstraint(fields=['heist', 'role'], name='one_person_per_role')]
+
+
+class WarPoint(models.Model):
+    week = models.DateField()
+    building = models.PositiveSmallIntegerField()
+    house = models.PositiveSmallIntegerField()
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='war_points')
+    minutes = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['week', 'building', 'user'], name='one_war_row')]
+
+
+class Trip(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='trips')
+    place = models.CharField(max_length=20)
+    minutes = models.PositiveSmallIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']
+
+
+class Take(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='takes')
+    card = models.ForeignKey(Flashcard, on_delete=models.CASCADE, related_name='takes')
+    audio = models.FileField(upload_to='takes/')
+    kind = models.CharField(max_length=20)
+    seconds = models.PositiveSmallIntegerField(default=0)
+    got = models.PositiveSmallIntegerField(default=0)
+    parts = models.PositiveSmallIntegerField(default=1)
+    shared = models.BooleanField(default=False)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']
+
+
+class Capsule(models.Model):
+    author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='capsules_buried')
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='capsules')
+    text = models.TextField(blank=True)
+    audio = models.FileField(upload_to='capsules/', blank=True)
+    kind = models.CharField(max_length=20, blank=True)
+    lock = models.CharField(max_length=10)
+    target = models.PositiveIntegerField(default=0)
+    open_on = models.DateField(null=True, blank=True)
+    boss = models.ForeignKey(Boss, on_delete=models.SET_NULL, null=True, blank=True)
+    ready = models.DateTimeField(null=True, blank=True)
+    opened = models.DateTimeField(null=True, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']
+
+
+class ExamPlan(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='exam_plans')
+    subject = models.CharField(max_length=100)
+    exam_on = models.DateField()
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['exam_on', 'id']
+
+
+class ExamTopic(models.Model):
+    plan = models.ForeignKey(ExamPlan, on_delete=models.CASCADE, related_name='topics')
+    title = models.CharField(max_length=160)
+    minutes = models.PositiveIntegerField(default=60)
+    spent = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['id']
+
+
+class RadioShow(models.Model):
+    room = models.OneToOneField(Room, on_delete=models.CASCADE, related_name='radio')
+    dj = models.ForeignKey(User, on_delete=models.CASCADE, related_name='shows')
+    station = models.CharField(max_length=10)
+    mix = models.JSONField(default=dict)
+    updated = models.DateTimeField(auto_now=True)

@@ -24,6 +24,10 @@ def push(user_ids, **payload):
         send(f'user_{uid}', {'type': 'event', 'payload': payload})
 
 
+def push_live(**payload):
+    async_to_sync(get_channel_layer().group_send)('live', {'type': 'event', 'payload': payload})
+
+
 def membership(user, chat_id):
     info = ChatParticipant.objects.select_related('chat').filter(
         chat_id=chat_id, user=user, chat__participants=user).first()

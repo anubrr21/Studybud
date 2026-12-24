@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import messaging, study, world
+from . import messaging, play, study, world
 from .models import Boss, Buddy, Chat, Duel, FlashDeck, User
 
 PACES = (15, 30, 45, 60)
@@ -235,12 +235,12 @@ def duel_power(request, pk):
 @login_required
 def campus_page(request):
     mine = world.refresh_buddy(request.user)
-    return render(request, 'base/campus_live.html', {'data': world.campus(request.user), 'hidden': mine.hidden})
+    return render(request, 'base/campus_live.html', {'data': {**world.campus(request.user), 'war': play.flags()}, 'hidden': mine.hidden})
 
 
 @login_required
 def campus_state(request):
-    return JsonResponse(world.campus(request.user))
+    return JsonResponse({**world.campus(request.user), 'war': play.flags()})
 
 
 @login_required

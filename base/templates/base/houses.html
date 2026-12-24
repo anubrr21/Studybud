@@ -1,0 +1,13 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Campus Wars{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Campus Wars</h1><p id="warLine" role="status"></p></div><a class="btn" href="{% url 'campus' %}">{% include 'i.html' with n='home' %}See the live campus</a></div>
+  <section id="joinBox" class="join-house" hidden><div class="crests" id="crests"></div><div><h2>Which house will you get?</h2><p>Every minute you study helps your house take a building. Whoever holds the most on Sunday night flies their flag all week.</p><button class="btn btn--main" id="join">Open the envelope</button></div></section>
+  <section class="map" id="map"></section>
+  <div class="two" style="margin-top:34px"><section class="panel"><h2>Standings</h2><div id="table"></div></section><section class="panel"><h2 id="heroHead">Top of your house</h2><div id="heroes"></div></section></div>
+</main>
+<dialog class="sheet" id="reveal" aria-labelledby="revealTitle"><div class="sheet-body reveal-house" id="revealBody"></div></dialog>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"warData" }}<script src="{% static 'js/houses.js' %}"></script>{% endblock %}

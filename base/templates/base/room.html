@@ -30,6 +30,7 @@
       <div id="togetherIdle"><p class="muted small" style="margin-bottom:14px">One timer for the whole room. Everyone here gets the minutes.</p><div class="row" style="justify-content:center;gap:7px"><button class="btn btn--small" data-start="25">25 min</button><button class="btn btn--small" data-start="50">50 min</button></div></div>
       <div id="togetherOn" hidden><p class="clock" id="togetherClock"></p><p class="muted small" id="togetherBy"></p><button class="btn btn--small btn--quiet" id="togetherStop" style="margin-top:12px;border-color:currentColor;color:inherit">End for everyone</button></div>
     </section>
+    <section class="radio" id="radio"></section>
     <section><h2>People <span class="muted num" id="peopleCount">{{ participants.count }}</span></h2>
       <div class="participants__list" id="people">{% for p in participants %}<a class="person" href="{% url 'user-profile' p.id %}" data-uid="{{ p.id }}"><span class="avatar"><img src="{{ p.avatar_url }}" alt=""></span>{{ p.username }}</a>{% endfor %}</div></section>
   </aside>
@@ -37,6 +38,7 @@
 {% endblock %}
 {% block scripts %}
 {{ history|json_script:"history" }}
-{{ faces|json_script:"faceData" }}{{ reactions|json_script:"reactionData" }}{{ focus|json_script:"focusData" }}
+{{ faces|json_script:"faceData" }}{{ reactions|json_script:"reactionData" }}{{ focus|json_script:"focusData" }}{{ radio|json_script:"radioData" }}
 <script src="{% load static %}{% static 'js/room.js' %}" data-room="{{ room.id }}" data-host="{{ room.host.id }}" data-topic="{{ room.topic.name|default:room.name }}"></script>
+<script src="{% static 'js/radio.js' %}" data-room="{{ room.id }}"></script>
 {% endblock %}

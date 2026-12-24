@@ -330,6 +330,7 @@
     const c = chats.get(open), others = c.members.filter(m => m.id !== me); if (!c.group) { location.href = `/duels/?with=${c.other}`; return; }
     dialog('Who do you want to duel?', others.map(m => `<a class="pop-item" href="/duels/?with=${m.id}"><span>${esc(who(m.id).name)}</span></a>`).join(''));
   };
+  $('#heistInvite').onclick = () => { location.href = `/heists/?chat=${open}`; };
   $('#bossInvite').onclick = () => { location.href = `/bosses/?chat=${open}`; };
   $('#focusInvite').onclick = () => { dialog('Study together', `<p class="muted">Everyone here can join the same countdown. Your timer starts when you pick a length.</p><div class="chips" style="margin-top:16px">${[15, 25, 50, 90].map(n => `<button type="button" class="chip" data-min="${n}">${n} minutes</button>`).join('')}</div>`); sheet.querySelector('.chips').onclick = e => { const n = +e.target.dataset?.min; if (!n) return; sheet.close(); if (live({ t: 'study', chat: open, minutes: n })) startFocus(Date.now() + n * 60000, n); }; };
   function startFocus(ends, minutes) { const s = Focus.get(); if (s?.ends && s.phase === 'work' && !confirm('Your focus timer is already running. Replace it?')) return; Focus.set({ phase: 'work', total: minutes * 60, left: minutes * 60, ends, round: 1, work: minutes, rest: 5, subject: chats.get(open)?.group ? chats.get(open).name.slice(0, 100) : '', plan: '' }); showToast('Timer started. It follows you in the top bar.', 'success'); }

@@ -1,0 +1,12 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}{{ deck.title }}, Memory Palace{% endblock %}
+{% block body_class %}campus-page{% endblock %}
+{% block content %}
+<main class="hall" id="hall">
+  <header><a class="icon-btn" href="{% url 'palace' %}" aria-label="Back to the palace">{% include 'i.html' with n='left' %}</a><div><h1>{{ deck.title }}</h1><p id="hallLine" role="status"></p></div></header>
+  <div class="hall-scroll" id="hallScroll" tabindex="0" role="region" aria-label="The room. Scroll sideways to walk through it."><div class="hall-wall" id="wall"></div></div>
+</main>
+<dialog class="sheet" id="cardSheet" aria-labelledby="askText"><div class="sheet-body relic" id="relic"></div></dialog>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"palaceData" }}<script src="{% static 'js/palace.js' %}"></script>{% endblock %}

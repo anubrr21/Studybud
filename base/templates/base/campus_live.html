@@ -5,7 +5,7 @@
 {% block content %}
 <main class="city" id="city">
   <div class="city-sky" aria-hidden="true"><i class="orb-sky"></i><div class="city-stars"></div></div>
-  <header class="city-head"><div><h1>Live campus</h1><p id="cityLine" role="status"></p></div><a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Light your window</a></header>
+  <header class="city-head"><div><h1>Live campus</h1><p id="cityLine" role="status"></p></div><a class="war-link" href="{% url 'houses' %}">Campus Wars</a><a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Light your window</a></header>
   <div class="city-scroll" id="scroll" tabindex="0" role="region" aria-label="Campus buildings. Scroll sideways to explore.">
     <div class="city-far" aria-hidden="true"></div>
     <div class="city-row" id="row"></div>

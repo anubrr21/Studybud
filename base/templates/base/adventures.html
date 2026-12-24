@@ -1,0 +1,13 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Buddy adventures{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Adventures</h1><p id="tripLine" role="status"></p></div><a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Send it exploring</a></div>
+  <section class="atlas" id="atlas"></section>
+  <section style="margin-top:44px"><h2 style="margin-bottom:16px" id="roomHead"></h2><div class="den" id="den"></div></section>
+  <section style="margin-top:44px"><h2 style="margin-bottom:16px">Postcards</h2><div class="cards-row" id="cards"></div></section>
+</main>
+<dialog class="sheet trip-sheet" id="look" aria-label="Postcard"><div class="sheet-body" id="lookBody"></div></dialog>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"tripData" }}<script src="{% static 'js/adventures.js' %}"></script>{% endblock %}

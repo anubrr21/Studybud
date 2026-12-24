@@ -10,10 +10,17 @@
   $('.city-stars').innerHTML = Array.from({ length: 70 }, (_, i) => `<i style="left:${spread(i + 3) % 1000 / 10}%;top:${spread(i + 91) % 600 / 10}%;--d:${spread(i) % 50 / 10}s"></i>`).join('');
   $('.city-far').innerHTML = Array.from({ length: 34 }, (_, i) => `<i style="height:${22 + spread(i + 7) % 50}%;flex:${1 + spread(i + 5) % 3}"></i>`).join('');
   const TOP = { dome: '<path d="M10 40a40 34 0 0 1 80 0zM48 6V0h4v6z"/>', flat: '<path d="M6 40V28h22v12zM60 40V20h26v20z"/>', clock: '<path d="M8 40L50 0l42 40z"/>', gable: '<path d="M0 40L50 8l50 32z"/>', arch: '<path d="M0 40V30q16-18 33 0q17-18 34 0q17-18 33 0v10z"/>', mast: '<path d="M20 40V26h60v14zM48 26V0h4v26z"/>' };
-  row.innerHTML = BLOCKS.map(([name, w, h, top], b) => `<section class="block" style="--w:${w}" aria-label="${name}"><svg class="roof" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">${TOP[top]}</svg><div class="block-body">${Array.from({ length: w * h }, (_, i) => `<span class="pane" data-seat="${b}-${i}"></span>`).join('')}</div><p>${name}</p></section>`).join('');
+  row.innerHTML = BLOCKS.map(([name, w, h, top], b) => `<section class="block" style="--w:${w}" aria-label="${name}"><svg class="roof" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">${TOP[top]}</svg><div class="block-body">${Array.from({ length: w * h }, (_, i) => `<span class="pane" data-seat="${b}-${i}"></span>`).join('')}</div><p class="block-name">${name}</p>${top === 'clock' ? '<i class="week-flag" hidden></i>' : ''}</section>`).join('');
 
+  function flags() {
+    const w = d.war; if (!w) return;
+    $$('.block', row).forEach((b, i) => { const o = w.owners[i]; b.classList.toggle('held', o !== null); b.style.setProperty('--held', o === null ? 'transparent' : w.colours[o]); $('.block-name', b).innerHTML = `${BLOCKS[i][0]}${o === null ? '' : `<small>House ${esc(w.names[o])}</small>`}`; });
+    const f = $('.week-flag', row); f.hidden = w.flag === null; if (w.flag !== null) { f.style.setProperty('--held', w.colours[w.flag]); f.title = `House ${w.names[w.flag]} won last week`; }
+  }
+  Live.on('war', () => later());
   const taken = {};
   function draw() {
+    flags();
     const now = Date.now(), people = d.studying.filter(p => p.ends > now), live = new Set(people.map(p => p.id));
     for (const id in taken) if (!live.has(+id)) delete taken[id];
     const used = new Set(Object.values(taken));

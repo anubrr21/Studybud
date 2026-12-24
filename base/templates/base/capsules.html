@@ -1,0 +1,24 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Time capsules{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Time capsules</h1><p>Seal a message now. Open it when you’ve earned it.</p></div><button class="btn btn--main" data-dialog="bury">{% include 'i.html' with n='plus' %}Seal a capsule</button></div>
+  {% if ready %}<section class="ready-caps">{% for c in ready %}<button class="cap ready" data-cap="{{ c.id }}"><span class="cap-art"></span><b>Ready to open</b><small>{% if c.author_id == c.owner_id %}From you, {{ c.created|date:'j F Y' }}{% else %}From {{ c.author.username }}{% endif %}</small></button>{% endfor %}</section>{% endif %}
+  <section style="margin-top:36px"><h2 style="margin-bottom:16px">Still sealed</h2><div class="caps">{% for s in sealed %}<div class="cap"><span class="cap-art"></span><b>{{ s.line }}</b><small>{% if s.c.author_id == s.c.owner_id %}From you{% else %}From {{ s.c.author.username }}{% endif %}, sealed {{ s.c.created|date:'j M Y' }}</small></div>{% empty %}<p class="muted">Nothing buried yet. Leave something for exam-day you.</p>{% endfor %}</div></section>
+  {% if opened %}<section style="margin-top:44px"><h2 style="margin-bottom:16px">Opened</h2><div class="caps">{% for c in opened %}<div class="cap open"><button class="cap-again" data-cap="{{ c.id }}"><span class="cap-art"></span><b>{% if c.author_id == c.owner_id %}From you{% else %}From {{ c.author.username }}{% endif %}</b><small>Opened {{ c.opened|date:'j M Y' }}</small></button><form method="post" action="{% url 'capsule-remove' c.id %}" onsubmit="return confirm('Delete this capsule? You can’t get it back.')">{% csrf_token %}<button class="icon-btn" aria-label="Delete this capsule">{% include 'i.html' with n='trash' %}</button></form></div>{% endfor %}</div></section>{% endif %}
+  {% if sent %}<section style="margin-top:44px"><h2 style="margin-bottom:16px">Buried for friends</h2>{% for s in sent %}<div class="topic-line"><span style="color:inherit">For {{ s.c.owner.username }}</span><span class="muted">{% if s.c.opened %}Opened{% elif s.c.ready %}Unlocked, not opened yet{% else %}{{ s.line }}{% endif %}</span></div>{% endfor %}</section>{% endif %}
+</main>
+<dialog class="sheet" id="bury" aria-labelledby="buryTitle"><div class="sheet-head"><h2 id="buryTitle">Seal a capsule</h2><button class="icon-btn" data-close aria-label="Close">{% include 'i.html' with n='x' %}</button></div>
+  <form class="sheet-body" id="buryForm">
+    <div class="field"><label for="cTo">For</label><select id="cTo" name="to"><option value="">Me, later</option>{% for p in people %}<option value="{{ p.id }}">{{ p.username }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="cText">Message</label><textarea id="cText" name="text" maxlength="3000" placeholder="Dear exam-day me…"></textarea></div>
+    <div class="cap-voice"><button type="button" class="btn" id="voice">{% include 'i.html' with n='mic' %}<span>Add your voice</span></button><audio id="voicePlay" controls hidden></audio></div>
+    <div class="field"><label for="cLock">Opens</label><select id="cLock" name="lock"><option value="date">On a day I pick</option><option value="hours">After more hours of study</option><option value="streak">At a day streak</option><option value="level">At a level</option>{% if bosses %}<option value="boss">When a boss is beaten or gone</option>{% endif %}</select></div>
+    <div class="field" data-for="date"><label for="cDate">Day</label><input id="cDate" name="date" type="date" min="{{ tomorrow|date:'Y-m-d' }}" max="{{ latest|date:'Y-m-d' }}"></div>
+    <div class="field" data-for="hours streak level" hidden><label for="cAmount" id="amountLabel">Hours</label><input id="cAmount" name="amount" type="number" min="1" max="1000" value="10"></div>
+    <div class="field" data-for="boss" hidden><label for="cBoss">Boss</label><select id="cBoss" name="boss">{% for b in bosses %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></div>
+    <button class="btn btn--main" style="width:100%;justify-content:center">Seal it</button></form></dialog>
+<dialog class="sheet" id="letter" aria-labelledby="letterFrom"><div class="sheet-body letter" id="letterBody"></div></dialog>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/capsules.js' %}"></script>{% endblock %}

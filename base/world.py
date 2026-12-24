@@ -8,7 +8,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from . import messaging, presence, push, study
-from .models import Boss, BossHit, Buddy, CardReview, Duel, StudySession, User
+from .models import Boss, BossHit, Buddy, CardReview, Duel, HeistCrew, StudySession, Trip, User
 
 COLOURS = ['#7566ee', '#d6427a', '#0e8a80', '#2f6fe0', '#a63fc0', '#cf4a34', '#2b8a4b', '#c77700']
 NAMES = ['Pip', 'Momo', 'Bean', 'Kiwi', 'Noodle', 'Chai', 'Biscuit', 'Tuk', 'Pixel', 'Mango', 'Dot', 'Waffle']
@@ -27,9 +27,14 @@ WARDROBE = [
     ('face', 'shades', 'Shades', 'duels', 1),
     ('face', 'stars', 'Starry eyes', 'hours', 10),
     ('face', 'patch', 'Eye patch', 'duels', 5),
+    ('face', 'bandit', 'Bandit mask', 'heists', 1),
+    ('hat', 'fedora', 'Fedora', 'heists', 3),
+    ('hat', 'diamond', 'Diamond', 'heists', 7),
+    ('hat', 'explorer', 'Explorer hat', 'places', 6),
+    ('hat', 'halo', 'Halo', 'places', 16),
 ]
 NEEDS = {'level': 'Reach level {}', 'streak': 'Study {} days in a row', 'cards': 'Review {} flashcards',
-         'bosses': 'Beat {} boss', 'duels': 'Win {} duel', 'hours': 'Study for {} hours'}
+         'bosses': 'Beat {} boss', 'duels': 'Win {} duel', 'hours': 'Study for {} hours', 'heists': 'Crack {} vault', 'places': 'Discover {} places'}
 HEAL = 6
 CARD_LIMIT = 100
 MONSTERS = 6
@@ -74,13 +79,15 @@ def progress(user, data):
         'cards': data['reviews'], 'hours': data['total_minutes'] / 60,
         'bosses': fights(user).filter(state='won', hits__user=user).distinct().count(),
         'duels': Duel.objects.filter(winner=user).count(),
+        'heists': HeistCrew.objects.filter(user=user, heist__state='won').count(),
+        'places': Trip.objects.filter(user=user).order_by().values('place').distinct().count(),
     }
 
 
 def wardrobe(user, data):
     have = progress(user, data)
     return [{'slot': slot, 'id': item, 'name': name, 'open': have[kind] >= n,
-             'need': NEEDS[kind].format(n) + ('es' if kind == 'bosses' and n > 1 else 's' if kind == 'duels' and n > 1 else ''),
+             'need': NEEDS[kind].format(n) + ('es' if kind == 'bosses' and n > 1 else 's' if kind in ('duels', 'heists') and n > 1 else ''),
              'percent': min(100, int(have[kind] / n * 100))} for slot, item, name, kind, n in WARDROBE]
 
 

@@ -97,7 +97,7 @@
   const draft = `sb-room-${room}`;
   const link = liveLink(`/ws/room/${room}/`, {
     open: again => { if (again) { if (body.value) sessionStorage.setItem(draft, body.value); location.reload(); } },
-    message: d => on[d.type]?.(d),
+    message: d => { on[d.type]?.(d); document.dispatchEvent(new CustomEvent('room-message', { detail: d })); },
     closed: tries => { if (tries === 2) showToast('Connection lost. Trying to get back in.', 'warning'); },
   });
   function send(data) {

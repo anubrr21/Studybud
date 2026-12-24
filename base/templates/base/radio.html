@@ -1,0 +1,11 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Study Radio{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Study Radio</h1><p>One person is the DJ. Everyone in the room hears the same beat at the same second.</p></div></div>
+  <section><h2 style="margin-bottom:16px">On air</h2><div class="airs">{% for s in shows %}<a class="air" href="{% url 'room' s.show.room_id %}"><span data-air="{{ forloop.counter0 }}"></span><span><b>{{ s.show.room.name }}</b><small>{{ s.show.dj.username }} is the DJ, {{ s.count }} in the room</small></span><i class="beat" aria-hidden="true"><i></i><i></i><i></i><i></i></i></a>{% empty %}<p class="muted">Nobody is on air right now. Open a room and pick a station.</p>{% endfor %}</div></section>
+  <section style="margin-top:44px"><h2 style="margin-bottom:16px">Start a show in your rooms</h2>{% for r in rooms %}<a class="topic-line" href="{% url 'room' r.id %}#radio"><span>{{ r.name }}</span>{% include 'i.html' with n='right' %}</a>{% empty %}<p class="muted">Join or open a room first.</p><a class="btn btn--main" style="margin-top:14px" href="{% url 'all-rooms' %}">Find a room</a>{% endfor %}</section>
+</main>
+{% endblock %}
+{% block scripts %}{{ looks|json_script:"airLooks" }}<script>(() => { const l = JSON.parse($('#airLooks').textContent); $$('[data-air]').forEach(el => Buddy.draw(el, { ...l[el.dataset.air], h: 'headphones' })); })();</script>{% endblock %}

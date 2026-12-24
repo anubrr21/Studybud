@@ -14,9 +14,9 @@ from django.urls import reverse
 from django.utils import timezone
 import tempfile
 
-from base import messaging, nudges, push, study, world
-from base.models import (Boss, Chat, ChatMessage, ChatParticipant, Device, Duel, FlashDeck, Flashcard, Message, Nudge, Room,
-                         StudyPlan, StudySession, Topic, User)
+from base import messaging, nudges, play, push, study, world
+from base.models import (Boss, Buddy, Capsule, Chat, ChatMessage, ChatParticipant, Device, Duel, ExamPlan, FlashDeck, Flashcard, Heist, HeistCrew,
+                         Message, Nudge, RadioShow, Room, StudyPlan, StudySession, Take, Topic, Trip, User, WarPoint)
 
 
 def make_user(name):
@@ -768,3 +768,242 @@ class WorldTests(Base):
         self.assertAlmostEqual(g['last'][0]['at'], g['me'][0]['at'], delta=1)
         w = world.wrapped(self.me, 'week')
         self.assertEqual((w['total'], w['days'], w['subjects'][0]['name']), (15, 1, 'New'))
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class PlayTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.stranger = make_user('stranger')
+        self.me.following.add(self.friend)
+        self.chat = Chat.objects.create()
+        self.chat.participants.add(self.me, self.friend)
+        self.pal, self.out = self.client_class(), self.client_class()
+        self.pal.force_login(self.friend)
+        self.out.force_login(self.stranger)
+        self.deck = FlashDeck.objects.create(user=self.me, title='Optics')
+        self.card = Flashcard.objects.create(deck=self.deck, front='Refraction?', back='Light bends. It slows down.')
+
+    def voice(self, size=400, kind='audio/webm'):
+        return SimpleUploadedFile('v', b'x' * size, content_type=kind)
+
+    def status(self, client, url):
+        r = client.get(url)
+        r.close()
+        return r.status_code
+
+    def heist(self, start=True, roles=('hacker', 'driver')):
+        self.client.post('/heists/new/', {'chat': self.chat.id, 'minutes': 25})
+        h = Heist.objects.latest('id')
+        self.client.post(f'/heist/{h.id}/join/', {'role': roles[0]})
+        self.pal.post(f'/heist/{h.id}/join/', {'role': roles[1]})
+        if start:
+            self.assertEqual(self.client.post(f'/heist/{h.id}/start/').json()['state'], 'running')
+        return h
+
+    def gone(self, heist, user, seconds):
+        now = world.now_ms()
+        Heist.objects.filter(id=heist.id).update(starts=now - 600000)
+        HeistCrew.objects.filter(heist=heist).update(seen=now)
+        HeistCrew.objects.filter(heist=heist, user=user).update(away=now - seconds * 1000)
+
+    def test_pages_open(self):
+        h = self.heist()
+        self.client.post('/api/houses/join/')
+        self.client.post('/time-machine/new/', {'subject': 'Physics', 'exam': timezone.localdate() + timedelta(days=10), 'syllabus': 'Optics 2h'})
+        plan = ExamPlan.objects.get()
+        for page in ('/heists/', f'/heist/{h.id}/', '/houses/', '/api/houses/', '/adventures/', '/palace/', f'/palace/{self.deck.id}/', '/teach/', '/capsules/',
+                     '/time-machine/', f'/time-machine/{plan.id}/', '/radio/', '/', '/campus/', f'/room/{self.room.id}/'):
+            with self.subTest(page):
+                self.assertEqual(self.client.get(page).status_code, 200)
+        for page in (f'/heist/{h.id}/', f'/heist/{h.id}/state/', f'/palace/{self.deck.id}/', f'/time-machine/{plan.id}/'):
+            with self.subTest(page):
+                self.assertEqual(self.out.get(page).status_code, 404)
+        self.assertEqual(self.client_class().get('/heists/').status_code, 302)
+
+    def test_a_heist_needs_two_people_and_separate_roles(self):
+        self.client.post('/heists/new/', {'chat': self.chat.id, 'minutes': 25})
+        h = Heist.objects.get()
+        self.client.post(f'/heist/{h.id}/join/', {'role': 'hacker'})
+        self.assertEqual(self.client.post(f'/heist/{h.id}/start/').status_code, 400)
+        self.assertEqual(self.pal.post(f'/heist/{h.id}/join/', {'role': 'hacker'}).status_code, 400)
+        self.pal.post(f'/heist/{h.id}/join/', {'role': 'driver'})
+        self.pal.post(f'/heist/{h.id}/start/')
+        h.refresh_from_db()
+        self.assertEqual(h.state, 'waiting')
+        self.assertEqual(self.out.post(f'/heist/{h.id}/join/', {'role': 'muscle'}).status_code, 404)
+
+    def test_leaving_raises_the_alarm_after_a_grace(self):
+        h = self.heist()
+        self.gone(h, self.me, 15)
+        self.assertEqual(self.client.post(f'/heist/{h.id}/here/').json()['alarm'], 0)
+        self.gone(h, self.me, 50)
+        self.assertAlmostEqual(self.pal.get(f'/heist/{h.id}/state/').json()['alarm'], 10, delta=.5)
+        d = self.client.post(f'/heist/{h.id}/here/').json()
+        self.assertAlmostEqual(d['alarm'], 10, delta=.5)
+        self.assertEqual(next(c for c in d['crew'] if c['me'])['slips'], 1)
+        self.gone(h, self.friend, 50)
+        self.assertAlmostEqual(self.pal.post(f'/heist/{h.id}/here/').json()['alarm'], 15, delta=.8)
+        self.assertEqual(self.client.post(f'/heist/{h.id}/power/').json()['alarm'], 0)
+        self.assertTrue(all(c['used'] for c in self.client.post(f'/heist/{h.id}/power/').json()['crew'] if c['me']))
+
+    def test_a_long_absence_gets_everyone_caught(self):
+        h = self.heist()
+        self.gone(h, self.me, 400)
+        self.assertEqual(self.pal.get(f'/heist/{h.id}/state/').json()['state'], 'lost')
+        self.client.post(f'/heist/{h.id}/here/')
+        h.refresh_from_db()
+        self.assertEqual(h.state, 'lost')
+
+    def test_staying_cracks_the_vault_and_unlocks_the_mask(self):
+        h = self.heist()
+        now = world.now_ms()
+        Heist.objects.filter(id=h.id).update(starts=now - 1500000, ends=now - 100)
+        HeistCrew.objects.filter(heist=h).update(seen=now)
+        self.assertEqual(self.client.get(f'/heist/{h.id}/state/').json()['state'], 'won')
+        self.client.post('/api/buddy/', {'face': 'bandit'})
+        self.assertEqual(Buddy.objects.get(user=self.me).face, 'bandit')
+
+    def test_silence_counts_as_leaving_and_a_freeze_holds(self):
+        h = self.heist(roles=('cracker', 'muscle'))
+        self.gone(h, self.me, 0)
+        now = world.now_ms()
+        HeistCrew.objects.filter(heist=h, user=self.friend).update(seen=now - 80000)
+        self.assertAlmostEqual(self.client.get(f'/heist/{h.id}/state/').json()['alarm'], 20, delta=.8)
+        Heist.objects.filter(id=h.id).update(frozen=now + 90000)
+        d = self.client.get(f'/heist/{h.id}/state/').json()
+        self.assertEqual((d['alarm'], d['limit']), (0, 130))
+
+    def test_houses_stay_even_and_minutes_capture(self):
+        mine = play.join_house(self.me)
+        self.assertEqual(play.join_house(self.me), mine)
+        theirs = play.join_house(self.friend)
+        self.assertNotEqual(mine, theirs)
+        self.client.post('/api/houses/target/', {'building': 3})
+        self.assertTrue(play.fight_for(self.me, 25)['taken'])
+        self.assertFalse(play.fight_for(self.me, 25)['taken'])
+        self.pal.post('/api/houses/target/', {'building': 3})
+        self.assertFalse(play.fight_for(self.friend, 50)['taken'])
+        self.assertIsNone(play.war()['owners'][3])
+        self.assertTrue(play.fight_for(self.friend, 1)['taken'])
+        self.assertIsNone(play.fight_for(self.stranger, 25))
+        WarPoint.objects.update(week=play.monday() - timedelta(days=7))
+        self.assertEqual(self.client.get('/api/campus/').json()['war']['flag'], theirs)
+        self.assertEqual(self.client.get('/api/houses/').json()['owners'], [None] * 8)
+
+    def test_a_focus_block_feeds_everything(self):
+        play.join_house(self.me)
+        ExamPlan.objects.create(user=self.me, subject='Physics', exam_on=timezone.localdate() + timedelta(days=9)).topics.create(title='Optics', minutes=20)
+        d = self.client.post('/api/focus/log/', {'minutes': 25, 'subject': 'physics'}).json()
+        self.assertTrue(d['success'])
+        self.assertTrue(d['trip']['new'])
+        self.assertLessEqual(play.PLACES[d['trip']['id']][1], 25)
+        self.assertEqual(ExamPlan.objects.get().topics.get().spent, 20)
+        self.assertEqual(WarPoint.objects.get().minutes, d['minutes'])
+
+    def test_far_places_need_long_sessions(self):
+        self.assertIsNone(play.travel(self.me, 5))
+        for _ in range(60):
+            play.travel(self.me, 24)
+        self.assertEqual({play.PLACES[p][1] for p in Trip.objects.values_list('place', flat=True)}, {10})
+        for _ in range(200):
+            play.travel(self.me, 90)
+        self.assertEqual(Trip.objects.values('place').distinct().count(), 16)
+
+    def test_palace_shows_what_is_fading(self):
+        now, c = timezone.now(), self.card
+        states = [play.palace_card(c, now)['state']]
+        for reps, interval, due in ((2, 3, 1), (4, 20, 9), (2, 3, -1), (2, 3, -6)):
+            c.reps, c.interval, c.due = reps, interval, now + timedelta(days=due)
+            states.append(play.palace_card(c, now)['state'])
+        self.assertEqual(states, ['new', 'clean', 'glow', 'dusty', 'cobweb'])
+
+    def test_lessons_are_private_until_shared(self):
+        r = self.client.post('/api/teach/', {'card': self.card.id, 'got': 9, 'parts': 2, 'seconds': 12, 'audio': self.voice()}).json()['take']
+        self.assertEqual((r['got'], r['shared']), (2, False))
+        url = f"/take/{r['id']}/"
+        self.friend.following.add(self.me)
+        self.assertEqual([self.status(c, url) for c in (self.client, self.pal, self.out)], [200, 404, 404])
+        self.assertEqual(self.pal.post(f'{url}share/').status_code, 404)
+        self.client.post(f'{url}share/')
+        self.assertEqual([self.status(c, url) for c in (self.pal, self.out)], [200, 404])
+        self.assertContains(self.pal.get('/teach/'), 'Refraction?')
+        for bad in ({'audio': self.voice(kind='text/html')}, {}):
+            self.assertEqual(self.client.post('/api/teach/', {'card': self.card.id, **bad}).status_code, 400)
+        self.assertEqual(self.pal.post('/api/teach/', {'card': self.card.id, 'audio': self.voice()}).status_code, 404)
+        self.client.post(f'{url}remove/')
+        self.assertFalse(Take.objects.exists())
+
+    def test_capsules_keep_their_secret(self):
+        day = timezone.localdate()
+        self.assertEqual(self.client.post('/api/capsules/', {'to': self.friend.id, 'text': 'SECRETWORDS', 'lock': 'date', 'date': day + timedelta(days=2), 'audio': self.voice()}).status_code, 200)
+        c = Capsule.objects.get()
+        self.assertNotContains(self.pal.get('/capsules/'), 'SECRETWORDS')
+        self.assertEqual(self.pal.post(f'/capsule/{c.id}/open/').status_code, 403)
+        self.assertEqual(self.pal.get(f'/capsule/{c.id}/audio/').status_code, 404)
+        Capsule.objects.update(open_on=day)
+        self.assertNotContains(self.pal.get('/capsules/'), 'SECRETWORDS')
+        self.assertEqual(self.client.post(f'/capsule/{c.id}/open/').status_code, 404)
+        d = self.pal.post(f'/capsule/{c.id}/open/').json()
+        self.assertEqual((d['text'], d['from'], d['audio']), ('SECRETWORDS', 'asha', True))
+        self.assertEqual(self.pal.get(f'/capsule/{c.id}/audio/').status_code, 200)
+        self.assertEqual(self.client.get(f'/capsule/{c.id}/audio/').status_code, 404)
+
+    def test_capsule_locks(self):
+        send = lambda **d: self.client.post('/api/capsules/', {'text': 'hi', **d}).status_code
+        today = timezone.localdate()
+        self.assertEqual([send(lock='date', date=today), send(lock='date', date='x'), send(lock='nope'), send(lock='level', amount=1), send(lock='boss', boss=99),
+                          send(lock='hours', amount=1, to=self.stranger.id)], [400] * 6)
+        self.assertEqual(send(lock='hours', amount=1), 200)
+        now = timezone.now()
+        self.assertEqual(play.ripen(self.me), 0)
+        StudySession.objects.create(user=self.me, subject='x', start_time=now, end_time=now, duration=60)
+        self.assertEqual((play.ripen(self.me), play.ripen(self.me)), (1, 0))
+        boss = Boss.objects.create(creator=self.me, name='Ohm', subject='Physics', exam_on=today + timedelta(days=5), hp=9, hp_max=9, settled_on=today)
+        self.assertEqual(send(lock='boss', boss=boss.id), 200)
+        self.assertEqual(play.ripen(self.me), 0)
+        Boss.objects.update(state='won')
+        self.assertEqual(play.ripen(self.me), 1)
+
+    def test_syllabus_and_plan(self):
+        self.assertEqual(play.read_syllabus('1. Kinematics 2h\n- Laws of motion, 90 min\n\n* Heat (1.5 hours)\nChapter 4\nWaves'),
+                         [('Kinematics', 120), ('Laws of motion', 90), ('Heat', 90), ('Chapter 4', 60), ('Waves', 60)])
+        self.client.post('/time-machine/new/', {'subject': 'Physics', 'exam': timezone.localdate() + timedelta(days=10), 'syllabus': 'A 5h\nB 5h'})
+        plan = ExamPlan.objects.get()
+        f = play.forecast(plan)
+        self.assertEqual((f['total'], f['days'], len(f['plan'])), (600, 10, 10))
+        self.assertEqual(sum(p['min'] for d in f['plan'] for p in d['parts']), 600)
+        self.assertTrue(f['plan'][-1]['revise'])
+        self.assertGreater(f['futures'][1]['percent'], f['futures'][0]['percent'])
+        ExamPlan.objects.update(created=timezone.now() - timedelta(days=4))
+        late = play.forecast(ExamPlan.objects.get())
+        self.assertEqual(late['missed'], 3)
+        topic = plan.topics.first()
+        self.assertEqual(self.pal.post(reverse('exam-topic', args=[topic.id])).status_code, 404)
+        self.client.post(reverse('exam-topic', args=[topic.id]))
+        self.assertEqual(play.forecast(plan)['done'], 300)
+        for exam in (timezone.localdate(), 'x'):
+            self.client.post('/time-machine/new/', {'subject': 'P', 'exam': exam, 'syllabus': 'A'})
+        self.assertEqual(ExamPlan.objects.count(), 1)
+
+    def test_radio_has_one_dj(self):
+        here = {self.me.id, self.friend.id}
+        with mock.patch('base.play_views.listeners', lambda room: here):
+            url = f'/room/{self.room.id}/radio/'
+            self.assertEqual(self.client.post(url, {'station': 'lofi', 'rain': 500}).json()['show']['mix']['rain'], 100)
+            self.assertEqual([self.pal.post(url, {'station': 'space'}).status_code, self.out.post(url, {'station': 'space'}).status_code, self.client.post(url, {'station': 'x'}).status_code], [403, 403, 400])
+            self.assertContains(self.client.get('/radio/'), 'Optics')
+            here.discard(self.me.id)
+            self.assertEqual(self.pal.post(url, {'station': 'space'}).status_code, 200)
+            self.assertEqual(RadioShow.objects.get().dj, self.friend)
+
+    def test_shouts_are_for_breaks(self):
+        url = f'/room/{self.room.id}/shout/'
+        with mock.patch('base.play_views.listeners', lambda room: {self.me.id}):
+            self.assertEqual(self.out.post(url, {'audio': self.voice()}).status_code, 403)
+            self.assertEqual(self.client.post(url, {'audio': self.voice(100 * 1024)}).status_code, 400)
+            Room.objects.update(focus_ends=timezone.now() + timedelta(minutes=5))
+            self.assertEqual(self.client.post(url, {'audio': self.voice()}).status_code, 400)
+            Room.objects.update(focus_ends=None)
+            self.assertEqual(self.client.post(url, {'audio': self.voice()}).status_code, 200)
+            self.assertEqual(self.client.post(url, {'audio': self.voice()}).status_code, 429)

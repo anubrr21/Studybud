@@ -1,0 +1,20 @@
+{% extends 'main.html' %}
+{% block title %}Heists{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Heists</h1><p>Crack a vault by focusing together. If anyone leaves the app, the alarm climbs for everyone.</p></div></div>
+  <div class="two">
+    <div class="stack" style="gap:34px">
+      <section><h2 style="margin-bottom:14px">Happening now</h2>{% for h in open %}<a class="job" href="{% url 'heist' h.id %}"><span class="job-door {{ h.state }}"></span><span><b>{{ h.name }}</b><small>{{ h.minutes }} minutes, {{ h.size }} in the crew</small></span><strong>{% if h.state == 'running' %}In progress{% else %}Needs a crew{% endif %}</strong></a>{% empty %}<p class="muted">No jobs right now. Plan one.</p>{% endfor %}</section>
+      {% if past %}<section><h2 style="margin-bottom:14px">Your record</h2>{% for h in past %}<a class="job" href="{% url 'heist' h.id %}"><span class="job-door {{ h.state }}"></span><span><b>{{ h.name }}</b><small>{{ h.created|date:'j M' }}, {{ h.minutes }} minutes</small></span><strong class="{% if h.state == 'won' %}good{% endif %}">{% if h.state == 'won' %}Cracked{% else %}Caught{% endif %}</strong></a>{% endfor %}</section>{% endif %}
+      <section><h2 style="margin-bottom:14px">The crew</h2><dl class="role-list">{% for k, r in roles.items %}<div><dt>{{ r.0 }}</dt><dd>{{ r.1 }}</dd></div>{% endfor %}</dl></section>
+    </div>
+    <section class="panel"><h2>Plan a heist</h2>
+      {% if chats %}<form method="post" action="{% url 'heist-new' %}">{% csrf_token %}
+        <div class="field"><label for="hChat">Crew from</label><select id="hChat" name="chat">{% for c in chats %}<option value="{{ c.id }}" {% if c.id|stringformat:'s' == chosen %}selected{% endif %}>{{ c.name }} ({{ c.people }})</option>{% endfor %}</select><small>Two to five of you can take part.</small></div>
+        <div class="field"><label for="hMin">How long</label><select id="hMin" name="minutes"><option value="25">25 minutes, a small safe</option><option value="50" selected>50 minutes, a proper vault</option><option value="90">90 minutes, the big one</option></select></div>
+        <button class="btn btn--main" style="width:100%;justify-content:center">Call the crew</button></form>
+      {% else %}<p class="muted">Heists need friends. Start a chat with someone first.</p><a class="btn btn--main" style="margin-top:16px" href="{% url 'chats' %}">Open chats</a>{% endif %}</section>
+  </div>
+</main>
+{% endblock %}

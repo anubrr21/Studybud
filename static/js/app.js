@@ -168,7 +168,7 @@ const palette = $('#palette'), pIn = $('input', palette), pList = $('.palette-li
 const ACTIONS = [
   ['Home', '/', 'home'], ['All rooms', '/all-rooms/', 'door'], ['Topics', '/topics/', 'tag'], ['Activity', '/activity/', 'flame'],
   ...(signedIn ? [['Start a focus session', '/focus/', 'timer'], ['Study planner', '/study-planner/', 'calendar'], ['Plan a session', '/create-study-plan/', 'plus'],
-    ['Flashcards', '/flashcards/', 'cards'], ['Insights', '/insights/', 'chart'], ['Your Buddy', '/buddy/', 'smile'], ['Boss battles', '/bosses/', 'flag'], ['Flashcard duels', '/duels/', 'cards'], ['Live campus', '/campus/', 'home'], ['Race your ghost', '/ghost/', 'clock'], ['Study Wrapped', '/wrapped/', 'star'], ['Messages', '/chats/', 'chat'], ['Open a new room', '/create-room/', 'plus'],
+    ['Flashcards', '/flashcards/', 'cards'], ['Insights', '/insights/', 'chart'], ['Your Buddy', '/buddy/', 'smile'], ['Boss battles', '/bosses/', 'flag'], ['Flashcard duels', '/duels/', 'cards'], ['Live campus', '/campus/', 'home'], ['Race your ghost', '/ghost/', 'clock'], ['Study Wrapped', '/wrapped/', 'star'], ['Heists', '/heists/', 'users'], ['Campus Wars', '/houses/', 'flag'], ['Buddy adventures', '/adventures/', 'image'], ['Memory Palace', '/palace/', 'door'], ['Teach your Buddy', '/teach/', 'mic'], ['Exam Time Machine', '/time-machine/', 'calendar'], ['Study Radio', '/radio/', 'play'], ['Time capsules', '/capsules/', 'clock'], ['Messages', '/chats/', 'chat'], ['Open a new room', '/create-room/', 'plus'],
     ['Notifications', '/notifications/', 'bell'], ['Edit profile', '/update-user/', 'gear']] : [['Log in', '/login/', 'user'], ['Sign up', '/register/', 'user']]),
 ].map(([title, url, ic]) => ({ title, url, icon: ic, kind: 'Go to' }))
   .concat(Object.entries(PLACES).map(([id, [name]]) => ({ title: name, place: id, icon: 'palette', kind: 'Study place' })));
@@ -240,12 +240,12 @@ function liveLink(path, on) {
     };
   }
   const touch = () => { touched = Date.now(); if (asleep && !document.hidden) { asleep = false; dial(); } };
-  ['pointermove', 'pointerdown', 'keydown', 'focus'].forEach(t => addEventListener(t, touch, { passive: true }));
+  ['pointermove', 'pointerdown', 'keydown', 'focus', 'stay-live'].forEach(t => addEventListener(t, touch, { passive: true }));
   document.addEventListener('visibilitychange', touch);
-  setInterval(() => {
-    if (asleep || Date.now() - touched < (document.hidden ? 120000 : 600000)) return;
-    asleep = true; link.ready = false; clearTimeout(renewing); socket.close();
-  }, 15000);
+  const rest = () => { asleep = true; link.ready = false; clearTimeout(renewing); socket.close(); };
+  addEventListener('pagehide', () => { if (!asleep) rest(); });
+  addEventListener('pageshow', e => { if (e.persisted) touch(); });
+  setInterval(() => { if (!asleep && Date.now() - touched >= (document.hidden ? 120000 : 600000)) rest(); }, 15000);
   dial();
   return link;
 }

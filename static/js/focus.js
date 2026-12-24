@@ -18,6 +18,9 @@
     if (plan && [...plan.options].some(o => o.value === String(s.plan))) plan.value = s.plan;
   }
 
+  const asked = new URLSearchParams(location.search).get('subject');
+  if (asked && (untouched(s) || !s.subject)) { subject.value = asked.slice(0, 100); s = { ...s, subject: subject.value }; store.set('sb-focus', s); }
+
   let shape = '';
   function draw(v) {
     s = v || Focus.get(); if (!s) return;

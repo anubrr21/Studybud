@@ -1,0 +1,15 @@
+{% extends 'main.html' %}
+{% block title %}Exam Time Machine{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Exam Time Machine</h1><p>Paste your syllabus. Get a plan for every day until the exam, and a look at how it ends.</p></div></div>
+  <div class="two">
+    <section class="stack">{% for x in plans %}<a class="job exam-job" href="{% url 'exam' x.p.id %}"><span class="ring-p" style="--v:{{ x.f.percent }}"><b class="num">{{ x.f.percent }}%</b></span><span><b>{{ x.p.subject }}</b><small>{{ x.p.exam_on|date:'j F' }}, {{ x.f.days }} day{{ x.f.days|pluralize }} away</small></span><strong>{% if not x.f.left %}All covered{% elif x.f.today_left %}{{ x.f.today_left }} min today{% else %}Done for today{% endif %}</strong></a>{% empty %}<div class="empty"><h3>No exams yet</h3><p>Add one and see both of your futures.</p></div>{% endfor %}</section>
+    <section class="panel"><h2>Add an exam</h2><form method="post" action="{% url 'exam-new' %}">{% csrf_token %}
+      <div class="field"><label for="xSub">Subject</label><input id="xSub" name="subject" maxlength="100" required placeholder="Physics" autocomplete="off"></div>
+      <div class="field"><label for="xDay">Exam day</label><input id="xDay" name="exam" type="date" required value="{{ soon|date:'Y-m-d' }}" min="{{ tomorrow|date:'Y-m-d' }}" max="{{ latest|date:'Y-m-d' }}"></div>
+      <div class="field"><label for="xSyl">Syllabus, one topic per line</label><textarea id="xSyl" name="syllabus" required rows="8" placeholder="Kinematics 2h&#10;Laws of motion 90 min&#10;Thermodynamics"></textarea><small>Add a time if you like. Topics without one get an hour.</small></div>
+      <button class="btn btn--main" style="width:100%;justify-content:center">Build my plan</button></form></section>
+  </div>
+</main>
+{% endblock %}

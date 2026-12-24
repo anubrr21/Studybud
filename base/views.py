@@ -16,7 +16,7 @@ from .tokens import email_verification_token, generate_verification_code
 from django.contrib.auth import authenticate,login,logout
 from django.http import JsonResponse
 from .models import Chat, ChatMessage, ChatTheme, ChatParticipant
-from .models import Duel, Room,Topic,Message,User,Notification,Flashcard
+from .models import Duel, RadioShow, Room,Topic,Message,User,Notification,Flashcard
 from .forms import RoomForm,UserForm,MyUserCreationForm
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
@@ -24,7 +24,7 @@ from django.shortcuts import render
 from datetime import datetime,timedelta
 from .models import StudyPlan, StudyResource, StudySession
 from . import study
-from . import nudges, push, world
+from . import nudges, play, push, world
 from .push_views import forget_device
 from django.urls import reverse
 from django.db import models
@@ -319,6 +319,7 @@ def room(request, pk):
         } for m in room_messages],
         'faces': {m.user_id: m.user.avatar_url for m in room_messages},
         'reactions': {m.id: m.reactions for m in room_messages if m.reactions},
+        'radio': play.show_json(RadioShow.objects.filter(room=room).select_related('dj').first()),
         'focus': {
             'ends': room.focus_ends.isoformat(),
             'minutes': room.focus_minutes,
