@@ -33,6 +33,10 @@
     <div class="pop-panel narrow">
       <a class="pop-item" href="{% url 'user-profile' request.user.id %}">{% include 'i.html' with n='user' %}<span>{{ request.user.username }}<small>View your profile</small></span></a>
       <a class="pop-item" href="{% url 'update-user' %}">{% include 'i.html' with n='gear' %}Edit profile</a>
+      <a class="pop-item" href="{% url 'buddy' %}">{% include 'i.html' with n='smile' %}Your Buddy</a>
+      <a class="pop-item" href="{% url 'campus' %}">{% include 'i.html' with n='home' %}Live campus</a>
+      <a class="pop-item" href="{% url 'bosses' %}">{% include 'i.html' with n='flag' %}Boss battles</a>
+      <a class="pop-item" href="{% url 'duels' %}">{% include 'i.html' with n='cards' %}Duels</a>
       <a class="pop-item" href="{% url 'activity' %}">{% include 'i.html' with n='flame' %}Activity</a>
       <a class="pop-item" href="{% url 'help-center' %}">{% include 'i.html' with n='help' %}Help</a>
       <a class="pop-item not-in-app" href="{% url 'get-app' %}">{% include 'i.html' with n='down' %}Get the app</a>

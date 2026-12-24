@@ -16,7 +16,7 @@ from .tokens import email_verification_token, generate_verification_code
 from django.contrib.auth import authenticate,login,logout
 from django.http import JsonResponse
 from .models import Chat, ChatMessage, ChatTheme, ChatParticipant
-from .models import Room,Topic,Message,User,Notification,Flashcard
+from .models import Duel, Room,Topic,Message,User,Notification,Flashcard
 from .forms import RoomForm,UserForm,MyUserCreationForm
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
@@ -24,7 +24,7 @@ from django.shortcuts import render
 from datetime import datetime,timedelta
 from .models import StudyPlan, StudyResource, StudySession
 from . import study
-from . import nudges, push
+from . import nudges, push, world
 from .push_views import forget_device
 from django.urls import reverse
 from django.db import models
@@ -243,7 +243,10 @@ def home(request):
     }
     if request.user.is_authenticated:
         now = timezone.localtime()
+        fights = [b for b in world.settled(request.user) if b.state == 'alive']
         context.update({
+            'buddy': world.buddy_json(world.refresh_buddy(request.user)), 'fight': fights[0] if fights else None, 'fight_count': len(fights),
+            'duels_waiting': Duel.objects.filter(b=request.user, done=False, created__gte=now - timedelta(days=3)).exclude(play__has_key=str(request.user.id)).count(),
             'suggested_users': User.objects.exclude(
                 id__in=request.user.following.values('id')).exclude(
                     id=request.user.id).filter(username__gt='')[:4],
@@ -349,6 +352,7 @@ def userProfile(request, pk):
         'level': study.level_for(data['xp']),
         'badges': [b for b in study.badges(user, data, best) if b['earned']],
         'heatmap': study.heatmap(data['by_day'], 20),
+        'buddy': world.buddies([user.id])[user.id],
     }
     return render(request, 'base/profile.html', context)
 

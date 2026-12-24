@@ -1,0 +1,14 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Study Wrapped{% endblock %}
+{% block body_class %}wrapped-page{% endblock %}
+{% block content %}
+<main class="wrap-main">
+  <h1 class="sr">Study Wrapped</h1>
+  <div class="chips wrap-spans">{% for k, label in spans %}<a class="chip {% if k == span %}active{% endif %}" href="?span={{ k }}">{{ label }}</a>{% endfor %}</div>
+  <section class="story" id="story" aria-roledescription="story" aria-label="Your study story"><div class="story-bars" id="bars" aria-hidden="true"></div><div id="slide" aria-live="polite"></div>
+    <button class="story-tap back" id="prev" aria-label="Previous"></button><button class="story-tap next" id="next" aria-label="Next"></button></section>
+  <div class="row wrap" style="justify-content:center;gap:10px"><button class="btn btn--main" id="shareIt">{% include 'i.html' with n='share' %}Share</button><button class="btn" id="saveIt">{% include 'i.html' with n='down' %}Save picture</button><button class="btn btn--quiet" id="hold">Pause</button></div>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"wrapData" }}<script src="{% static 'js/wrapped.js' %}"></script>{% endblock %}

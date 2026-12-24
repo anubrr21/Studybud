@@ -168,7 +168,7 @@ const palette = $('#palette'), pIn = $('input', palette), pList = $('.palette-li
 const ACTIONS = [
   ['Home', '/', 'home'], ['All rooms', '/all-rooms/', 'door'], ['Topics', '/topics/', 'tag'], ['Activity', '/activity/', 'flame'],
   ...(signedIn ? [['Start a focus session', '/focus/', 'timer'], ['Study planner', '/study-planner/', 'calendar'], ['Plan a session', '/create-study-plan/', 'plus'],
-    ['Flashcards', '/flashcards/', 'cards'], ['Insights', '/insights/', 'chart'], ['Messages', '/chats/', 'chat'], ['Open a new room', '/create-room/', 'plus'],
+    ['Flashcards', '/flashcards/', 'cards'], ['Insights', '/insights/', 'chart'], ['Your Buddy', '/buddy/', 'smile'], ['Boss battles', '/bosses/', 'flag'], ['Flashcard duels', '/duels/', 'cards'], ['Live campus', '/campus/', 'home'], ['Race your ghost', '/ghost/', 'clock'], ['Study Wrapped', '/wrapped/', 'star'], ['Messages', '/chats/', 'chat'], ['Open a new room', '/create-room/', 'plus'],
     ['Notifications', '/notifications/', 'bell'], ['Edit profile', '/update-user/', 'gear']] : [['Log in', '/login/', 'user'], ['Sign up', '/register/', 'user']]),
 ].map(([title, url, ic]) => ({ title, url, icon: ic, kind: 'Go to' }))
   .concat(Object.entries(PLACES).map(([id, [name]]) => ({ title: name, place: id, icon: 'palette', kind: 'Study place' })));

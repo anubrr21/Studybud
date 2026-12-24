@@ -43,6 +43,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700&family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Instrument+Sans:wght@400;500;600;700&family=Kalam:wght@400;700&family=Rozha+One&family=Big+Shoulders+Display:wght@800&family=Shrikhand&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&text=StudyBuddy&display=swap">
   <link rel="stylesheet" href="{% static 'styles/style.css' %}">
+  <link rel="stylesheet" href="{% static 'styles/world.css' %}">
 </head>
 <body class="{% if request.user.is_authenticated %}has-rail {% endif %}{% block body_class %}{% endblock %}" data-user="{{ request.user.id|default:'' }}"{% if push_ready %} data-push="1"{% endif %}>
   {% if arriving %}<div class="arrival" id="arrival" aria-hidden="true"><div class="arrival-arch"><i></i><i></i></div><p></p></div>{% endif %}
@@ -81,6 +82,7 @@
   <script src="{% static 'js/app.js' %}"></script>
   <script src="{% static 'js/mark.js' %}"></script>
   <script src="{% static 'js/shell.js' %}"></script>
+  <script src="{% static 'js/buddy.js' %}"></script>
   {% block scripts %}{% endblock %}
 
   <script>

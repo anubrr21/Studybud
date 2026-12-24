@@ -1,0 +1,20 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}{{ boss.name }}{% endblock %}
+{% block content %}
+<main class="container">
+  <section class="arena" id="arena" data-state="{{ boss.state }}">
+    <div class="arena-top"><div><h1>{{ boss.name }}</h1><p>{{ boss.subject }}{% if boss.chat and boss.chat.is_group %} with {{ boss.chat.name }}{% endif %}</p></div>
+      <p class="arena-day">{% if boss.state == 'alive' %}<b class="num">{{ left }}</b> day{{ left|pluralize }} left{% elif boss.state == 'won' %}Beaten {{ boss.ended|date:'j F' }}{% else %}Got away {{ boss.ended|date:'j F' }}{% endif %}</p></div>
+    <div class="hp big" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="{{ boss.hp_max }}" aria-valuenow="{{ boss.hp }}"><i class="ghost-hp"></i><i class="real-hp"></i><b class="num" id="hpText"></b></div>
+    <div class="arena-floor"><div class="monster" id="beast"></div><div class="squad" id="squad"></div></div>
+  </section>
+  {% if boss.state == 'alive' %}<div class="arena-go"><a class="btn btn--main" href="{% url 'focus' %}" id="attack">{% include 'i.html' with n='play' %}Attack with a focus block</a><a class="btn" href="{% url 'decks' %}">{% include 'i.html' with n='cards' %}Attack with flashcards</a><p class="muted">{{ per_day }} damage a day{% if boss.chat %}, all together,{% endif %} beats it in time. {{ boss.subject }} hits count double. A day with no hits heals it by {{ heal }}%.</p></div>{% endif %}
+  <div class="two" style="margin-top:36px">
+    <section class="panel"><h2>Who’s fighting</h2><div id="ranks"></div></section>
+    <section class="panel"><h2>Latest hits</h2><div id="hits" class="hit-list"></div></section>
+  </div>
+  {% if can_end %}<form method="post" action="{% url 'boss-end' boss.id %}" style="margin-top:30px" onsubmit="return confirm('Remove this battle for everyone? All its hits are deleted.')">{% csrf_token %}<button class="btn btn--quiet btn--small">Remove this battle</button></form>{% endif %}
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"bossData" }}<script src="{% static 'js/boss.js' %}"></script>{% endblock %}

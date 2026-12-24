@@ -483,3 +483,63 @@ class Device(models.Model):
 
     class Meta:
         ordering = ['-seen']
+
+
+class Buddy(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='buddy')
+    name = models.CharField(max_length=20, blank=True, default='')
+    colour = models.CharField(max_length=7, blank=True, default='')
+    hat = models.CharField(max_length=20, blank=True, default='')
+    face = models.CharField(max_length=20, blank=True, default='')
+    level = models.PositiveIntegerField(default=1)
+    studied = models.DateField(null=True, blank=True)
+    hidden = models.BooleanField(default=False)
+
+
+class Boss(models.Model):
+    STATES = (('alive', 'Alive'), ('won', 'Beaten'), ('lost', 'Got away'))
+
+    creator = models.ForeignKey(User, on_delete=models.CASCADE, related_name='bosses')
+    chat = models.ForeignKey(Chat, on_delete=models.CASCADE, null=True, blank=True, related_name='bosses')
+    name = models.CharField(max_length=60)
+    subject = models.CharField(max_length=100)
+    look = models.PositiveSmallIntegerField(default=0)
+    exam_on = models.DateField()
+    hp = models.PositiveIntegerField()
+    hp_max = models.PositiveIntegerField()
+    state = models.CharField(max_length=5, choices=STATES, default='alive')
+    settled_on = models.DateField()
+    created = models.DateTimeField(auto_now_add=True)
+    ended = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['exam_on', 'id']
+
+
+class BossHit(models.Model):
+    boss = models.ForeignKey(Boss, on_delete=models.CASCADE, related_name='hits')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='boss_hits')
+    kind = models.CharField(max_length=5)
+    amount = models.PositiveIntegerField()
+    weak = models.BooleanField(default=False)
+    day = models.DateField()
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated']
+        indexes = [models.Index(fields=['boss', 'day'])]
+
+
+class Duel(models.Model):
+    a = models.ForeignKey(User, on_delete=models.CASCADE, related_name='duels_sent')
+    b = models.ForeignKey(User, on_delete=models.CASCADE, related_name='duels_received')
+    deck = models.ForeignKey(FlashDeck, on_delete=models.SET_NULL, null=True, blank=True)
+    title = models.CharField(max_length=120)
+    questions = models.JSONField(default=list)
+    play = models.JSONField(default=dict)
+    done = models.BooleanField(default=False)
+    winner = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='duels_won')
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created']

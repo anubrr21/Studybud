@@ -1,5 +1,5 @@
 from django.urls import path
-from . import app_views, push_views, views, study_views, chat_views
+from . import app_views, push_views, views, world_views, study_views, chat_views
 from django.contrib.auth import views as auth_views
 from django.views.generic.base import RedirectView
 
@@ -15,6 +15,26 @@ urlpatterns = [
     path('api/push/choose/', push_views.choose, name='push-choose'),
     path('api/push/test/', push_views.try_one, name='push-try'),
     path('api/nudges/', push_views.daily, name='nudges'),
+    path('buddy/', world_views.buddy_page, name='buddy'),
+    path('api/buddy/', world_views.buddy_save, name='buddy-save'),
+    path('api/buddies/', world_views.buddy_looks, name='buddy-looks'),
+    path('bosses/', world_views.bosses, name='bosses'),
+    path('bosses/new/', world_views.boss_new, name='boss-new'),
+    path('boss/<int:pk>/', world_views.boss_page, name='boss'),
+    path('boss/<int:pk>/state/', world_views.boss_state, name='boss-state'),
+    path('boss/<int:pk>/end/', world_views.boss_end, name='boss-end'),
+    path('duels/', world_views.duels, name='duels'),
+    path('duels/new/', world_views.duel_new, name='duel-new'),
+    path('duel/<int:pk>/', world_views.duel_page, name='duel'),
+    path('duel/<int:pk>/state/', world_views.duel_state, name='duel-state'),
+    path('duel/<int:pk>/go/', world_views.duel_go, name='duel-go'),
+    path('duel/<int:pk>/answer/', world_views.duel_answer, name='duel-answer'),
+    path('duel/<int:pk>/power/', world_views.duel_power, name='duel-power'),
+    path('campus/', world_views.campus_page, name='campus'),
+    path('api/campus/', world_views.campus_state, name='campus-state'),
+    path('wave/<int:pk>/', world_views.wave, name='wave'),
+    path('ghost/', world_views.ghost_page, name='ghost'),
+    path('wrapped/', world_views.wrapped_page, name='wrapped'),
     path('manifest.webmanifest', app_views.manifest, name='manifest'),
     path('sw.js', app_views.service_worker, name='service-worker'),
     path('offline/', app_views.offline, name='offline'),

@@ -1,0 +1,21 @@
+{% extends 'main.html' %}
+{% block title %}Duels{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Flashcard duels</h1><p>One deck, two people, 60 seconds.{% if played %} You’ve won {{ wins }} of {{ played }}.{% endif %}</p></div></div>
+  <div class="two">
+    <div class="stack" style="gap:34px">
+      <section><h2 style="margin-bottom:14px">Waiting</h2>{% for d in open %}<a class="duel-row" href="{% url 'duel' d.id %}"><span data-open="{{ forloop.counter0 }}"></span><span><b>{{ d.other }}</b><small>{{ d.title }}</small></span><strong>{% if d.yours %}Your turn{% else %}{{ d.score }} points, waiting for them{% endif %}</strong></a>{% empty %}<p class="muted">No open duels. Challenge someone.</p>{% endfor %}</section>
+      {% if past %}<section><h2 style="margin-bottom:14px">Finished</h2>{% for d in past %}<a class="duel-row" href="{% url 'duel' d.id %}"><span data-past="{{ forloop.counter0 }}"></span><span><b>{{ d.other }}</b><small>{{ d.title }}</small></span><strong class="{% if d.won %}good{% endif %}">{% if d.won %}Won{% elif d.draw %}Draw{% else %}Lost{% endif %} <span class="num">{{ d.score }} to {{ d.theirs }}</span></strong></a>{% endfor %}</section>{% endif %}
+    </div>
+    <section class="panel"><h2>Challenge someone</h2>
+      {% if people and decks %}<form method="post" action="{% url 'duel-new' %}">{% csrf_token %}
+        <div class="field"><label for="dWith">Friend</label><select id="dWith" name="with" required>{% for p in people %}<option value="{{ p.id }}" {% if p.id|stringformat:'s' == chosen %}selected{% endif %}>{{ p.username }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="dDeck">Deck</label><select id="dDeck" name="deck" required>{% for d in decks %}<option value="{{ d.id }}">{{ d.title }}{% if d.user_id != request.user.id %} (shared){% endif %}</option>{% endfor %}</select></div>
+        <button class="btn btn--main" style="width:100%;justify-content:center">Send the challenge</button></form>
+      {% elif not people %}<p class="muted">Follow someone or start a chat first, then you can challenge them.</p>
+      {% else %}<p class="muted">You need a deck with at least four different answers.</p><a class="btn btn--main" style="margin-top:16px" href="{% url 'decks' %}">Make a deck</a>{% endif %}</section>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}{{ open_looks|json_script:"openLooks" }}{{ past_looks|json_script:"pastLooks" }}<script>['open', 'past'].forEach(k => { const looks = JSON.parse(document.getElementById(`${k}Looks`).textContent); $$(`[data-${k}]`).forEach(el => Buddy.draw(el, looks[el.dataset[k]])); });</script>{% endblock %}

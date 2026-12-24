@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import nudges, study
+from . import nudges, study, world
 from .models import (CardReview, FlashDeck, Flashcard, Nudge, Room, StudyPlan,
                      StudySession, Topic, User)
 
@@ -31,6 +31,7 @@ def focus(request):
     return render(request, 'base/focus.html', {
         'plans': plans, 'chosen': chosen, 'sessions': sessions,
         'today_minutes': sum(s.duration for s in sessions), 'recent_subjects': recent,
+        'ghost': {**world.ghost(request.user), 'buddy': world.buddies([request.user.id])[request.user.id]},
         'sounds': [('rain', 'Rain'), ('waves', 'Waves'), ('fire', 'Fireplace'), ('brown', 'Low hum')],
     })
 
@@ -69,8 +70,9 @@ def log_focus(request):
     nudges.refresh(request.user.id)
     data = study.collect(request.user)
     level = study.level_for(data['xp'])
+    hits = world.earned(request.user, minutes, 'focus', subject, data)
     return JsonResponse({
-        'success': True, 'minutes': minutes, 'subject': subject, 'xp': minutes,
+        'success': True, 'hits': hits, 'minutes': minutes, 'subject': subject, 'xp': minutes,
         'today_minutes': data['by_day'].get(timezone.localdate(), 0),
         'streak': study.streak(data['by_day']),
         'level': level, 'leveled_up': level['level'] > before,
@@ -220,9 +222,10 @@ def grade_card(request, pk):
         return JsonResponse({'error': 'Unknown grade'}, status=400)
     study.schedule_card(card, grade).save()
     CardReview.objects.create(user=request.user, card=card, grade=grade)
-    if Nudge.objects.filter(user=request.user, send_at__gt=timezone.now(), key__regex='^(cards|streak):').exists():
+    if Nudge.objects.filter(user=request.user, send_at__gt=timezone.now(), key__regex='^(cards|streak|boss):').exists():
         nudges.refresh(request.user.id)
-    return JsonResponse({'success': True, 'interval': card.interval})
+    hits = world.strike(request.user, 1, 'card', card.deck.subject) if grade >= 2 else []
+    return JsonResponse({'success': True, 'interval': card.interval, 'hits': hits})
 
 
 @login_required

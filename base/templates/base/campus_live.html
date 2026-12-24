@@ -1,0 +1,18 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Live campus{% endblock %}
+{% block body_class %}campus-page{% endblock %}
+{% block content %}
+<main class="city" id="city">
+  <div class="city-sky" aria-hidden="true"><i class="orb-sky"></i><div class="city-stars"></div></div>
+  <header class="city-head"><div><h1>Live campus</h1><p id="cityLine" role="status"></p></div><a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Light your window</a></header>
+  <div class="city-scroll" id="scroll" tabindex="0" role="region" aria-label="Campus buildings. Scroll sideways to explore.">
+    <div class="city-far" aria-hidden="true"></div>
+    <div class="city-row" id="row"></div>
+    <div class="street" id="street"></div>
+  </div>
+  <footer class="city-foot"><span><i class="key on"></i>Studying right now</span><span><i class="key dim"></i>Studied in the last day</span><label class="switch"><span>Show me on the campus</span><input type="checkbox" id="showMe" {% if not hidden %}checked{% endif %}></label></footer>
+</main>
+<dialog class="sheet city-card" id="card" aria-labelledby="cardName"><div class="sheet-body" id="cardBody"></div></dialog>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"cityData" }}<script src="{% static 'js/campus.js' %}"></script>{% endblock %}

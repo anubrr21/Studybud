@@ -1,0 +1,13 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Duel with {{ other.username }}{% endblock %}
+{% block body_class %}duel-page{% endblock %}
+{% block content %}
+<main class="container duel" id="duel">
+  <h1 class="sr">Duel with {{ other.username }}: {{ duel.title }}</h1>
+  <header class="duel-top"><div class="duelist me" id="meBox"></div><div class="duel-clock num" id="clock" role="timer" aria-label="Seconds left"></div><div class="duelist them" id="themBox"></div></header>
+  <section id="stage" class="duel-stage" aria-live="polite"></section>
+  <form method="post" action="{% url 'duel-new' %}" id="again" hidden>{% csrf_token %}<input type="hidden" name="with" value="{{ other.id }}"><input type="hidden" name="deck" value="{{ duel.deck_id|default:'' }}"></form>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"duelData" }}<script src="{% static 'js/duel.js' %}"></script>{% endblock %}

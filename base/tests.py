@@ -14,9 +14,9 @@ from django.urls import reverse
 from django.utils import timezone
 import tempfile
 
-from base import messaging, nudges, push, study
-from base.models import (Chat, ChatMessage, ChatParticipant, Device, FlashDeck, Flashcard, Message, Nudge, Room, StudyPlan,
-                         StudySession, Topic, User)
+from base import messaging, nudges, push, study, world
+from base.models import (Boss, Chat, ChatMessage, ChatParticipant, Device, Duel, FlashDeck, Flashcard, Message, Nudge, Room,
+                         StudyPlan, StudySession, Topic, User)
 
 
 def make_user(name):
@@ -581,3 +581,190 @@ class PushTests(Base):
         self.assertEqual(self.client.post('/api/push/choose/', {'kind': 'nope'}).status_code, 400)
         self.client.logout()
         self.assertNotContains(self.client.get('/login/'), push.push_id(self.me.id))
+
+class WorldTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.pal = make_user('worldpal')
+        self.stranger = make_user('stranger')
+        self.group = Chat.objects.create(is_group=True, name='Physics gang')
+        for u in (self.me, self.pal):
+            self.group.participants.add(u)
+            ChatParticipant.objects.get_or_create(chat=self.group, user=u)
+        self.client.force_login(self.me)
+        self.today = timezone.localdate()
+
+    def boss(self, **over):
+        fields = dict(creator=self.me, chat=self.group, name='Beast', subject='Physics', exam_on=self.today + timedelta(days=5),
+                      hp=100, hp_max=100, settled_on=self.today)
+        return Boss.objects.create(**{**fields, **over})
+
+    def as_user(self, user):
+        c = self.client_class()
+        c.force_login(user)
+        return c
+
+    def test_every_page_opens_for_a_new_person(self):
+        self.client.force_login(self.stranger)
+        for url in ('/buddy/', '/bosses/', '/duels/', '/campus/', '/api/campus/', '/ghost/', '/wrapped/', '/wrapped/?span=month', '/wrapped/?span=term',
+                    '/wrapped/?span=nope', '/focus/', '/', '/api/buddies/?ids=1,x,99999'):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+        self.client.logout()
+        for url in ('/buddy/', '/bosses/', '/duels/', '/campus/', '/ghost/', '/wrapped/', '/api/campus/', '/api/buddies/'):
+            self.assertEqual(self.client.get(url).status_code, 302, url)
+
+    def test_locked_outfits_stay_locked(self):
+        self.assertEqual(self.client.post('/api/buddy/', {'hat': 'crown'}).status_code, 400)
+        self.assertEqual(self.client.post('/api/buddy/', {'hat': 'nonsense'}).status_code, 400)
+        self.boss(state='won', ended=timezone.now()).hits.create(user=self.me, kind='focus', amount=5, day=self.today)
+        self.assertEqual(self.client.post('/api/buddy/', {'hat': 'crown', 'name': 'Bo'}).json()['buddy']['h'], 'crown')
+        self.client.post('/api/buddy/', {'colour': 'red;}'})
+        self.assertIn(world.buddies([self.me.id])[self.me.id]['c'], world.COLOURS)
+
+    def test_starting_a_battle_tells_the_group(self):
+        exam = self.today + timedelta(days=10)
+        r = self.client.post('/bosses/new/', {'subject': 'Physics', 'exam': exam.isoformat(), 'pace': '30', 'look': '2', 'chat': self.group.id})
+        boss = Boss.objects.get()
+        self.assertRedirects(r, f'/boss/{boss.id}/')
+        self.assertEqual((boss.hp, boss.look, boss.name), (420, 2, 'The Physics Beast'))
+        self.assertIn(f'/boss/{boss.id}/', self.group.messages.get().content)
+        self.client.post('/bosses/new/', {'subject': 'Physics', 'exam': self.today.isoformat(), 'pace': '30'})
+        self.assertEqual(Boss.objects.count(), 1)
+
+    def test_studying_hits_and_the_right_subject_counts_double(self):
+        boss = self.boss()
+        d = self.client.post('/api/focus/log/', {'minutes': 10, 'subject': 'physics'}).json()
+        self.assertEqual((d['hits'][0]['hurt'], d['hits'][0]['weak']), (20, True))
+        self.as_user(self.pal).post('/api/focus/log/', {'minutes': 10, 'subject': 'Biology'})
+        self.as_user(self.stranger).post('/api/focus/log/', {'minutes': 90, 'subject': 'Physics'})
+        boss.refresh_from_db()
+        self.assertEqual(boss.hp, 70)
+
+    def test_the_last_hit_wins_and_never_goes_below_zero(self):
+        boss = self.boss(hp=8)
+        d = self.client.post('/api/focus/log/', {'minutes': 25, 'subject': 'Maths'}).json()
+        boss.refresh_from_db()
+        self.assertEqual((boss.hp, boss.state, d['hits'][0]['hurt']), (0, 'won', 8))
+        self.assertEqual(world.strike(self.me, 25, 'focus', 'Maths'), [])
+
+    def test_cards_hit_once_each_and_stop_at_the_daily_limit(self):
+        boss = self.boss(hp=1000, hp_max=1000)
+        deck = FlashDeck.objects.create(user=self.me, title='Bio', subject='Biology')
+        card = Flashcard.objects.create(deck=deck, front='a', back='b')
+        self.assertEqual(self.client.post(f'/flashcard/{card.id}/grade/', {'grade': 0}).json()['hits'], [])
+        self.assertEqual(self.client.post(f'/flashcard/{card.id}/grade/', {'grade': 2}).json()['hits'][0]['hurt'], 1)
+        for _ in range(105):
+            world.strike(self.me, 1, 'card')
+        boss.refresh_from_db()
+        self.assertEqual((boss.hp, boss.hits.count()), (900, 1))
+
+    def test_quiet_days_heal_and_a_missed_exam_ends_it(self):
+        boss = self.boss(hp=50, settled_on=self.today - timedelta(days=3))
+        Boss.objects.filter(id=boss.id).update(created=timezone.now() - timedelta(days=6))
+        boss.hits.create(user=self.me, kind='focus', amount=5, day=self.today - timedelta(days=2))
+        world.settled(self.me)
+        world.settled(self.me)
+        boss.refresh_from_db()
+        self.assertEqual(boss.hp, 62)
+        Boss.objects.filter(id=boss.id).update(exam_on=self.today - timedelta(days=1), settled_on=self.today - timedelta(days=1))
+        world.settled(self.me)
+        boss.refresh_from_db()
+        self.assertEqual(boss.state, 'lost')
+
+    def test_only_the_group_sees_a_battle_and_only_its_maker_ends_it(self):
+        boss = self.boss()
+        for url in (f'/boss/{boss.id}/', f'/boss/{boss.id}/state/'):
+            self.assertEqual(self.client.get(url).status_code, 200)
+            self.assertEqual(self.as_user(self.pal).get(url).status_code, 200)
+            self.assertEqual(self.as_user(self.stranger).get(url).status_code, 404)
+        self.assertEqual(self.as_user(self.pal).post(f'/boss/{boss.id}/end/').status_code, 404)
+        self.client.post(f'/boss/{boss.id}/end/')
+        self.assertFalse(Boss.objects.exists())
+
+    def duel(self):
+        self.me.following.add(self.pal)
+        deck = FlashDeck.objects.create(user=self.me, title='Capitals', subject='Geography')
+        for n in range(6):
+            Flashcard.objects.create(deck=deck, front=f'Q{n}', back=f'A{n}')
+        self.client.post('/duels/new/', {'with': self.pal.id, 'deck': deck.id})
+        return Duel.objects.get()
+
+    def begin(self, duel, user, ago=1000):
+        duel.refresh_from_db()
+        duel.play[str(user.id)] = world._blank(world.now_ms() - ago)
+        duel.save()
+
+    def test_a_whole_duel(self):
+        duel, pal = self.duel(), self.as_user(self.pal)
+        self.assertEqual(self.client.post(f'/duel/{duel.id}/go/', {}).json()['me'].get('start'), None)
+        both = pal.post(f'/duel/{duel.id}/go/', {}).json()
+        self.assertEqual(both['me']['start'], both['them']['start'])
+        self.begin(duel, self.me), self.begin(duel, self.pal)
+        for i in range(3):
+            right = duel.questions[i]['answer']
+            d = self.client.post(f'/duel/{duel.id}/answer/', {'i': i, 'pick': right}).json()
+            self.assertTrue(d['result']['right'])
+        self.assertEqual(d['me']['combo'], 3)
+        again = self.client.post(f'/duel/{duel.id}/answer/', {'i': 2, 'pick': duel.questions[2]['answer']}).json()
+        self.assertEqual((again['result'], again['me']['score']), (None, d['me']['score']))
+        wrong = pal.post(f'/duel/{duel.id}/answer/', {'i': 0, 'pick': (duel.questions[0]['answer'] + 1) % 4}).json()
+        self.assertEqual((wrong['result']['right'], wrong['me']['score']), (False, 0))
+        duel.refresh_from_db()
+        for p in duel.play.values():
+            p['start'] -= 70000
+        duel.save()
+        end = self.client.get(f'/duel/{duel.id}/state/').json()
+        self.assertEqual((end['done'], end['won']), (True, True))
+        self.assertFalse(pal.get(f'/duel/{duel.id}/state/').json()['won'])
+        for page in ('/duels/', f'/duel/{duel.id}/'):
+            self.assertEqual(self.client.get(page).status_code, 200)
+
+    def test_duels_do_not_leak_answers_or_let_others_in(self):
+        duel = self.duel()
+        self.begin(duel, self.me)
+        state = self.client.get(f'/duel/{duel.id}/state/').json()
+        self.assertEqual(set(state['question']), {'i', 'q', 'options'})
+        self.assertNotIn('"answer"', self.client.get(f'/duel/{duel.id}/').content.decode())
+        self.assertEqual(self.as_user(self.stranger).get(f'/duel/{duel.id}/state/').status_code, 404)
+        self.assertEqual(self.as_user(self.stranger).post(f'/duel/{duel.id}/answer/', {'i': 0, 'pick': 0}).status_code, 404)
+
+    def test_powers_work_once(self):
+        duel = self.duel()
+        self.begin(duel, self.me)
+        gone = self.client.post(f'/duel/{duel.id}/power/', {'power': 'fifty'}).json()['hide']
+        self.assertEqual(len(gone), 2)
+        self.assertNotIn(duel.questions[0]['answer'], gone)
+        self.assertEqual(self.client.post(f'/duel/{duel.id}/power/', {'power': 'fifty'}).status_code, 400)
+        self.assertEqual(self.client.post(f'/duel/{duel.id}/power/', {'power': 'time'}).json()['state']['me']['extra'], world.EXTRA_MS)
+
+    def test_strangers_and_tiny_decks_cannot_be_dueled(self):
+        self.duel()
+        self.client.post('/duels/new/', {'with': self.stranger.id, 'deck': FlashDeck.objects.get().id})
+        tiny = FlashDeck.objects.create(user=self.me, title='Tiny')
+        Flashcard.objects.create(deck=tiny, front='a', back='b')
+        self.client.post('/duels/new/', {'with': self.pal.id, 'deck': tiny.id})
+        self.assertEqual(Duel.objects.count(), 1)
+
+    def test_hidden_people_are_not_on_the_campus(self):
+        ends = world.now_ms() + 600000
+
+        async def focusing():
+            return {self.pal.id: ends, self.stranger.id: ends}
+        with mock.patch('base.presence.focusing', focusing):
+            seen = {p['id']: p for p in self.client.get('/api/campus/').json()['studying']}
+            self.assertEqual((seen[self.pal.id]['name'], seen[self.stranger.id]['name']), ('worldpal', ''))
+            self.as_user(self.pal).post('/api/buddy/', {'hidden': '1'})
+            self.assertNotIn(self.pal.id, [p['id'] for p in self.client.get('/api/campus/').json()['studying']])
+        self.assertEqual(self.client.post(f'/wave/{self.pal.id}/').status_code, 404)
+        self.assertEqual(self.client.post(f'/wave/{self.stranger.id}/').status_code, 200)
+        self.assertEqual(self.client.post(f'/wave/{self.stranger.id}/').status_code, 429)
+
+    def test_the_ghost_is_last_week(self):
+        now = timezone.now()
+        StudySession.objects.create(user=self.me, subject='Old', start_time=now - timedelta(days=7), end_time=now, duration=40)
+        StudySession.objects.create(user=self.me, subject='New', start_time=now, end_time=now, duration=15)
+        g = world.ghost(self.me)
+        self.assertEqual(([s['subject'] for s in g['last']], [s['min'] for s in g['me']]), (['Old'], [15]))
+        self.assertAlmostEqual(g['last'][0]['at'], g['me'][0]['at'], delta=1)
+        w = world.wrapped(self.me, 'week')
+        self.assertEqual((w['total'], w['days'], w['subjects'][0]['name']), (15, 1, 'New'))

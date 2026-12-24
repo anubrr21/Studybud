@@ -1,0 +1,47 @@
+{% extends 'main.html' %}
+{% block title %}Your Buddy{% endblock %}
+{% block content %}
+<main class="container">
+  <section class="bd-page">
+    <div class="bd-home">
+      <button class="bd-big" id="big" aria-label="Play with your Buddy"></button>
+      <p class="bd-says" id="says" role="status"></p>
+    </div>
+    <div class="bd-side">
+      <form id="nameForm" class="bd-name"><label class="sr" for="buddyName">Buddy's name</label><input id="buddyName" maxlength="20" value="{{ buddy.n }}" autocomplete="off" spellcheck="false">{% include 'i.html' with n='edit' %}</form>
+      <p class="muted">{{ stage }}, level {{ level.level }}. {% if next_stage %}Grows into a {{ next_stage }} at level {{ next_level }}.{% else %}Fully grown.{% endif %}</p>
+      <div class="meter" style="margin:12px 0 26px"><i style="--v:{{ level.percent }}"></i></div>
+      <h2>Colour</h2>
+      <div class="bd-colours" role="group" aria-label="Colour">{% for c in colours %}<button type="button" data-colour="{{ c }}" style="--c:{{ c }}" aria-label="Colour {{ forloop.counter }}" aria-pressed="{% if c == buddy.c %}true{% else %}false{% endif %}"></button>{% endfor %}</div>
+      <h2>Wardrobe</h2>
+      <div class="bd-ward" id="ward"></div>
+    </div>
+  </section>
+  <section class="bd-grow"><h2>How it grows</h2><ol>{% for s in stages %}<li {% if not s.open %}class="locked"{% endif %}><span data-stage="{{ forloop.counter }}"></span><b>{{ s.name }}</b><small>Level {{ s.level }}</small></li>{% endfor %}</ol></section>
+  <section class="bd-friends"><h2>Your friends' Buddies</h2>{% if friends %}<div id="friends" class="bd-row"></div>{% else %}<p class="muted">Follow someone or start a chat, and their Buddy moves in here.</p>{% endif %}</section>
+</main>
+{% endblock %}
+{% block scripts %}
+{{ buddy|json_script:"buddyData" }}{{ stages|json_script:"stageData" }}{{ wardrobe|json_script:"wardData" }}{{ friends|json_script:"friendData" }}
+<script>(() => {
+  const read = id => JSON.parse(document.getElementById(id).textContent), streak = {{ streak }};
+  let me = read('buddyData'); const ward = read('wardData'), big = $('#big'), says = $('#says');
+  const LINES = {
+    happy: ['Today counted. I felt it.', 'My windows are glowing. That’s you.', streak > 1 ? `${streak} days in a row. I’m keeping score.` : 'Same time tomorrow?'],
+    calm: ['You were here yesterday. Again today?', 'Ten minutes and I start glowing.', 'I kept your chair warm.'],
+    sleepy: ['I’m… a little sleepy.', 'Did we stop studying? Just asking.', 'One focus block wakes me right up.'],
+    asleep: ['Zzz…', 'Shh. It’s dreaming about your flashcards.', 'A focus block will wake it.'],
+    new: ['Hello! I grow when you study.', 'Finish one focus block and watch me.', 'Tap me. I like it.'],
+  };
+  let line = 0; const talk = () => { says.textContent = LINES[me.m][line++ % LINES[me.m].length]; };
+  const draw = () => { Buddy.draw(big, me); $$('[data-stage]').forEach((el, i) => Buddy.draw(el, { ...read('stageData')[i].look, c: me.c, h: me.h, f: me.f })); };
+  const wear = () => { $('#ward').innerHTML = ward.map((w, i) => { const on = me[w.slot === 'hat' ? 'h' : 'f'] === w.id; return `<button type="button" class="bd-item" data-i="${i}" aria-pressed="${on}" ${w.open ? '' : 'aria-disabled="true"'}><span>${Buddy.svg({ ...me, m: 'calm', s: 2, h: w.slot === 'hat' ? w.id : '', f: w.slot === 'face' ? w.id : '' })}</span><b>${w.name}</b><small>${w.open ? (on ? 'Wearing' : 'Tap to wear') : w.need}</small>${w.open ? '' : `<i class="meter"><i style="--v:${w.percent}"></i></i>`}</button>`; }).join(''); };
+  const save = async (data, then) => { try { me = (await post('{% url "buddy-save" %}', data)).buddy; draw(); wear(); then?.(); } catch (e) { showToast(e.why || 'That was not saved. Try again.', 'error'); } };
+  draw(); wear(); talk();
+  big.onclick = () => { talk(); Buddy.act(big, me.m === 'asleep' ? 'sad' : ['hop', 'spin', 'wiggle', 'cheer'][Math.floor(Math.random() * 4)]); };
+  $('.bd-colours').onclick = e => { const b = e.target.closest('[data-colour]'); if (!b) return; $$('[data-colour]').forEach(x => x.setAttribute('aria-pressed', x === b)); save({ colour: b.dataset.colour }, () => Buddy.act(big, 'spin')); };
+  $('#ward').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const w = ward[b.dataset.i]; if (!w.open) return showToast(`Locked. ${w.need}.`); const i = b.dataset.i; save({ [w.slot]: b.getAttribute('aria-pressed') === 'true' ? '' : w.id }, () => { Buddy.act(big, 'cheer'); $(`[data-i="${i}"]`)?.focus(); }); };
+  const name = $('#buddyName'); $('#nameForm').onsubmit = e => { e.preventDefault(); name.blur(); }; name.onchange = () => save({ name: name.value }, () => { name.value = me.n; Buddy.act(big, 'hop'); showToast(`Nice to meet you, ${me.n}.`, 'success'); });
+  if ($('#friends')) $('#friends').innerHTML = read('friendData').map(f => `<a href="/profile/${f.id}/">${Buddy.html(f.buddy)}<b>${escapeHtml(f.buddy.n)}</b><small>${escapeHtml(f.name)}</small></a>`).join('');
+})();</script>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends 'main.html' %}
+{% block title %}Boss battles{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1>Boss battles</h1><p>Turn an exam into a monster. Studying is how you hit it.</p></div><button class="btn btn--main" data-dialog="newBoss">{% include 'i.html' with n='plus' %}Start a battle</button></div>
+  {% if alive %}<div class="lairs">{% for b in alive %}
+    <a class="lair" href="{% url 'boss' b.id %}"><span class="monster" data-monster="{{ b.look }}"></span><div><h2>{{ b.name }}</h2><p>{{ b.subject }}, exam on {{ b.exam_on|date:'j F' }}</p><div class="hp"><i style="--v:{% widthratio b.hp b.hp_max 100 %}"></i></div><p class="num">{{ b.hp }} of {{ b.hp_max }} health{% if b.chat and b.chat.is_group %}, with {{ b.chat.name }}{% endif %}</p></div></a>{% endfor %}</div>
+  {% else %}<div class="lair-empty"><span class="monster" data-monster="0"></span><div><h2>No monsters yet</h2><p>Pick an exam and who’s fighting it. Every focus minute and every flashcard you remember takes health off. Skip a day and it heals.</p><button class="btn btn--main" data-dialog="newBoss">Start a battle</button></div></div>{% endif %}
+  {% if over %}<section style="margin-top:52px"><h2 style="margin-bottom:18px">Trophy shelf</h2><div class="shelf">{% for b in over %}<a href="{% url 'boss' b.id %}" class="{{ b.state }}"><span class="monster" data-monster="{{ b.look }}"></span><b>{{ b.name }}</b><small>{% if b.state == 'won' %}Beaten{% else %}Got away{% endif %} {{ b.ended|date:'j M' }}</small></a>{% endfor %}</div></section>{% endif %}
+</main>
+<dialog class="sheet" id="newBoss" aria-labelledby="newBossTitle"><div class="sheet-head"><h2 id="newBossTitle">Start a battle</h2><button class="icon-btn" data-close aria-label="Close">{% include 'i.html' with n='x' %}</button></div>
+  <form class="sheet-body" method="post" action="{% url 'boss-new' %}">{% csrf_token %}
+    <fieldset class="looks"><legend class="sr">Pick a monster</legend>{% for n in looks %}<label><input type="radio" name="look" value="{{ n }}" {% if not n %}checked{% endif %} aria-label="Monster {{ forloop.counter }}"><span class="monster" data-monster="{{ n }}"></span></label>{% endfor %}</fieldset>
+    <div class="field"><label for="bSubject">Exam subject</label><input id="bSubject" name="subject" list="bSubjects" maxlength="100" placeholder="Physics" required autocomplete="off"><datalist id="bSubjects">{% for s in subjects %}<option value="{{ s }}">{% endfor %}</datalist><small>Study this subject and your hits count double.</small></div>
+    <div class="field"><label for="bName">Monster’s name</label><input id="bName" name="name" maxlength="60" placeholder="The Physics Beast" autocomplete="off"></div>
+    <div class="field"><label for="bExam">Exam day</label><input id="bExam" name="exam" type="date" value="{{ soon|date:'Y-m-d' }}" max="{{ latest|date:'Y-m-d' }}" required></div>
+    <div class="field"><label for="bChat">Who’s fighting</label><select id="bChat" name="chat"><option value="" data-people="1">Just me</option>{% for c in chats %}<option value="{{ c.id }}" data-people="{{ c.people }}" {% if c.id|stringformat:'s' == chosen_chat %}selected{% endif %}>{{ c.name }} ({{ c.people }})</option>{% endfor %}</select></div>
+    <div class="field"><span style="font-weight:600;font-size:1.45rem">Each person studies about</span><div class="chips">{% for p in paces %}<label class="chip"><input class="sr" type="radio" name="pace" value="{{ p }}" {% if p == 30 %}checked{% endif %}>{{ p }} min a day</label>{% endfor %}</div></div>
+    <p class="hp-guess" id="guess" role="status"></p>
+    <button class="btn btn--main" style="width:100%;justify-content:center">Wake the monster</button>
+  </form></dialog>
+{% endblock %}
+{% block scripts %}<script>(() => {
+  const f = $('#newBoss form'), today = new Date('{{ today|date:"Y-m-d" }}T00:00');
+  const guess = () => { const days = Math.round((new Date(f.exam.value + 'T00:00') - today) / 864e5), n = +f.chat.selectedOptions[0].dataset.people, hp = Math.max(20, Math.round(n * Math.max(1, days) * +f.pace.value * .7)); $('#guess').textContent = days > 0 ? `${hp.toLocaleString()} health, ${days} day${days > 1 ? 's' : ''} to beat it.` : 'Pick a day after today.'; $$('.chip', f).forEach(c => c.classList.toggle('active', $('input', c).checked)); };
+  f.oninput = guess; guess(); $('#bSubject').addEventListener('input', e => { $('#bName').placeholder = `The ${e.target.value.trim() || 'Physics'} Beast`; });
+  if ('{{ chosen_chat|escapejs }}') $('#newBoss').showModal();
+})();</script>{% endblock %}

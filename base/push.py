@@ -19,6 +19,7 @@ CHOICES = [
     ('preview', 'Show message text', 'Turn off to hide what a message says on your lock screen'),
     ('rooms', 'Rooms and followers', 'Comments, likes and new followers'),
     ('friends', 'Friends studying', 'When someone you follow starts focusing or opens a room, once a day at most'),
+    ('play', 'Bosses and duels', 'Duel invites, results, and when a boss falls or heals'),
     ('timer', 'Focus timer', 'When your focus block is finished'),
     ('plans', 'Study plans', 'Before a planned session starts'),
     ('habits', 'Streaks and flashcards', 'When a streak is about to end or cards are due'),

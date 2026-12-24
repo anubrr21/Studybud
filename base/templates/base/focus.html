@@ -16,6 +16,7 @@
         <button class="icon-btn" id="skip" style="width:54px;height:54px" aria-label="Finish this block now" title="Finish now">{% include 'i.html' with n='skip' %}</button>
       </div>
       <p class="muted small" style="margin-top:16px">Space starts and pauses.</p>
+      <a class="ghost-strip" id="ghostStrip" href="{% url 'ghost' %}" aria-label="Race your ghost"></a>
     </section>
     <aside class="focus-side side" style="gap:26px">
       <section>
@@ -33,4 +34,4 @@
   </div>
 </main>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/focus.js' %}" data-plan="{{ chosen.id|default:'' }}" data-break="{{ chosen.break_duration|default:'' }}" data-work="{{ chosen.break_reminder|default:'' }}" data-sound="{{ chosen.focus_music|default:'' }}"></script>{% endblock %}
+{% block scripts %}{{ ghost|json_script:"ghostData" }}<script src="{% static 'js/ghost.js' %}"></script><script src="{% static 'js/focus.js' %}" data-plan="{{ chosen.id|default:'' }}" data-break="{{ chosen.break_duration|default:'' }}" data-work="{{ chosen.break_reminder|default:'' }}" data-sound="{{ chosen.focus_music|default:'' }}"></script>{% endblock %}

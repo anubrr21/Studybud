@@ -20,10 +20,12 @@
       {% if mutual_followers %}<p class="muted small" style="margin-top:8px">Followed by {% for m in mutual_followers|slice:":2" %}{{ m.username }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     </div>
     <div class="row wrap">
+      <a class="profile-buddy" id="profileBuddy" {% if request.user == user %}href="{% url 'buddy' %}"{% endif %} title="{{ buddy.n }}"></a>
       {% if request.user == user %}<a class="btn" href="{% url 'update-user' %}">{% include 'i.html' with n='edit' %}Edit profile</a>
       {% elif request.user.is_authenticated %}
       <button class="btn {% if not is_following %}btn--main{% endif %}" id="followBtn">{% if is_following %}Following{% else %}Follow{% endif %}</button>
-      <a class="btn btn--quiet" href="{% url 'start-chat' user.id %}">{% include 'i.html' with n='chat' %}Message</a>{% endif %}
+      <a class="btn btn--quiet" href="{% url 'start-chat' user.id %}">{% include 'i.html' with n='chat' %}Message</a>
+      <a class="btn btn--quiet" href="{% url 'duels' %}?with={{ user.id }}">{% include 'i.html' with n='cards' %}Duel</a>{% endif %}
     </div>
   </section>
   <div class="two">
@@ -41,7 +43,7 @@
 <dialog class="sheet" id="faceDialog" aria-label="Profile picture" style="width:min(420px,90vw)"><img src="{{ user.avatar_url }}" alt="{{ user.username }}" style="width:100%;display:block"></dialog>
 <dialog class="sheet" id="peopleDialog" aria-labelledby="peopleTitle" style="width:min(400px,92vw)"><div class="sheet-head"><h2 id="peopleTitle"></h2><button class="icon-btn" data-close aria-label="Close">{% include 'i.html' with n='x' %}</button></div><div class="sheet-body stack" id="peopleList"></div></dialog>
 {% endblock %}
-{% block scripts %}
+{% block scripts %}{{ buddy|json_script:"profileLook" }}<script>Buddy.draw($('#profileBuddy'), JSON.parse($('#profileLook').textContent));</script>
 <script>
   const follow = $('#followBtn');
   if (follow) follow.onclick = async () => {

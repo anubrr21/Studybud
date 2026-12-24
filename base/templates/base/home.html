@@ -38,6 +38,18 @@
       <p class="big-num" data-count="{{ cards_due }}">{{ cards_due }}</p>
     </a>
   </section>
+  <section class="yard reveal" aria-label="Play">
+    <a class="yard-fight" href="{% if fight %}{% url 'boss' fight.id %}{% else %}{% url 'bosses' %}{% endif %}">
+      <span class="monster" data-monster="{{ fight.look|default:0 }}"></span>
+      <span class="yard-text">{% if fight %}<b>{{ fight.name }}</b><small>Exam on {{ fight.exam_on|date:'j F' }}{% if fight_count > 1 %}, {{ fight_count }} battles going{% endif %}</small><span class="hp"><i style="--v:{% widthratio fight.hp fight.hp_max 100 %}"></i></span><small class="num">{{ fight.hp }} of {{ fight.hp_max }} health</small>{% else %}<b>Turn your exam into a monster</b><small>Every minute you study knocks health off it.</small>{% endif %}</span></a>
+    <a class="yard-buddy" href="{% url 'buddy' %}"><span id="homeBuddy"></span><span class="yard-text"><b>{{ buddy.n }}</b><small id="homeMood"></small></span></a>
+    <div class="yard-links">
+      <a href="{% url 'campus' %}">{% include 'i.html' with n='home' %}<span>Live campus<small>See who’s studying right now</small></span></a>
+      <a href="{% url 'duels' %}">{% include 'i.html' with n='cards' %}<span>Duels<small>{% if duels_waiting %}{{ duels_waiting }} waiting for you{% else %}60 seconds against a friend{% endif %}</small></span></a>
+      <a href="{% url 'ghost' %}">{% include 'i.html' with n='clock' %}<span>Race your ghost<small>Beat last week’s you</small></span></a>
+      <a href="{% url 'wrapped' %}">{% include 'i.html' with n='star' %}<span>Study Wrapped<small>Your week as a story</small></span></a>
+    </div>
+  </section>
   {% else %}
   <section class="reveal" style="margin-bottom:56px">
     <div class="page-head"><div><h2>Pick where you study</h2><p>Eight places, each with its own weather. The whole site changes with you.</p></div></div>
@@ -72,6 +84,7 @@
 </main>
 {% endblock %}
 {% block scripts %}
+{% if buddy %}{{ buddy|json_script:"homeLook" }}<script>(() => { const el = $('#homeBuddy'); if (!el) return; const b = JSON.parse($('#homeLook').textContent); Buddy.draw(el, b); $('#homeMood').textContent = { happy: 'Glowing. You studied today.', calm: 'Waiting for today’s block.', sleepy: 'Getting sleepy. Study to wake it.', asleep: 'Fast asleep. One block wakes it.', new: 'Your Buddy. It grows when you study.' }[b.m]; })();</script>{% endif %}
 <script>  (() => {
     const hands = () => { const d = new Date(), m = d.getMinutes() + d.getSeconds() / 60; $('#hourHand')?.setAttribute('transform', `rotate(${(d.getHours() % 12 + m / 60) * 30} 37 37)`); $('#minuteHand')?.setAttribute('transform', `rotate(${m * 6} 37 37)`); };
     hands(); setInterval(hands, 5000);

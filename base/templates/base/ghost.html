@@ -1,0 +1,12 @@
+{% extends 'main.html' %}
+{% load static %}
+{% block title %}Race your ghost{% endblock %}
+{% block content %}
+<main class="container">
+  <div class="page-head"><div><h1 id="ghostHead">Race your ghost</h1><p id="ghostSub" role="status"></p></div><div class="chips" role="group" aria-label="Who to race"><button class="chip active" data-race="last">Last week</button><button class="chip" data-race="best" hidden>Best week</button></div></div>
+  <section class="race" id="race"><div class="race-lane"><span id="ghostRunner"></span><b class="num" id="ghostMin"></b></div><div class="race-lane mine"><span id="meRunner"></span><b class="num" id="meMin"></b></div><i class="race-flag" aria-hidden="true"></i></section>
+  <section class="panel" style="margin-top:28px"><h2>The week so far</h2><svg class="race-chart" id="chart" viewBox="0 0 700 260" role="img"></svg><p class="race-keys"><span class="k-me">You, this week</span><span class="k-ghost">Your ghost</span></p></section>
+  <div class="arena-go"><a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Gain some ground</a><p class="muted" id="ghostNext"></p></div>
+</main>
+{% endblock %}
+{% block scripts %}{{ data|json_script:"ghostData" }}<script src="{% static 'js/ghost.js' %}"></script>{% endblock %}

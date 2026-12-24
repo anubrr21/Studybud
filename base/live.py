@@ -8,7 +8,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.utils import timezone
 
-from . import messaging, nudges, presence, push
+from . import messaging, nudges, presence, push, world
 from .models import User
 
 
@@ -112,6 +112,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
             now = time.time() * 1000
             ends = int(ends) if ends and now < float(ends) < now + 4 * 3600e3 else None
             if await presence.focus(me.id, ends):
+                await world.campus_changed()
                 await self.presence(await call(messaging.contacts)(me.id), True)
                 await call(nudges.refresh)(me.id)
                 if ends and ends - now > 10 * 60000:

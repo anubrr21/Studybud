@@ -142,7 +142,7 @@
 
   function header() {
     const c = chats.get(open); if (!c) return;
-    $('#headFace').innerHTML = face(c); $('#headName').textContent = name(c);
+    $('#headFace').innerHTML = face(c); $('#headName').textContent = name(c); Buddy.perch($('#perch'), c.members.map(m => m.id).filter(id => id !== me));
     const p = !c.group && who(c.other), f = !c.group && focus[c.other] > Date.now();
     $('#headState').textContent = typingText(c) || (c.group ? groupLine(c) : f ? `Focusing until ${clock(focus[c.other])}` : online.has(c.other) ? 'Online' : p.seen ? `Last seen ${daysAgo(p.seen) ? dayName(p.seen).toLowerCase().replace(/^./, daysAgo(p.seen) > 1 ? x => x.toUpperCase() : x => x) + ' at ' : 'today at '}${clock(p.seen)}` : 'Offline');
     const pin = msgs().filter(m => m.pinned).pop(); $('#pinBar').hidden = !pin; if (pin) { $('#pinBar span').textContent = plain(pin); $('#pinBar').dataset.jump = pin.id; }
@@ -222,7 +222,7 @@
     const m = d.m; let c = chats.get(m.chat); if (!c) { await refresh(m.chat); c = chats.get(m.chat); if (!c) return; }
     if (typing[m.chat]) delete typing[m.chat][m.uid];
     const p = c.members.find(x => x.id === m.uid); if (p) p.read = p.got = Math.max(p.read, m.id);
-    c.last = m; c.at = m.at; if (!c.muted) c.archived = false;
+    c.last = m; c.at = m.at; if (!c.muted) c.archived = false; if (m.chat === open) Buddy.act($(`#perch [data-uid="${m.uid}"]`), 'hop');
     const known = d.key && waiting.has(d.key) && cache[m.chat]?.messages.some(x => x.id === d.key), here = open === m.chat;
     if (cache[m.chat] && !cache[m.chat].messages.some(x => x.id === m.id)) {
       if (known) { const w = waiting.get(d.key), all = cache[m.chat].messages, i = all.findIndex(x => x.id === d.key); waiting.delete(d.key); all[i] = m; m.file && w.local && (m.local = w.local); const el = here && node(d.key); if (el) { const t = document.createElement('template'); t.innerHTML = bubble(m, all[i - 1]); el.replaceWith($(`[data-id="${m.id}"]`, t.content)); if (nearEnd()) toEnd(); } }
@@ -326,6 +326,11 @@
     opts.oninput = () => { if (opts.lastChild.value && opts.children.length < 10) add(); };
     $('form', sheet).onsubmit = e => { e.preventDefault(); const f = e.target; attempt(async () => { await send(`/api/chats/${open}/poll/`, { question: f.q.value, options: $$('input', opts).map(i => i.value).join('\n'), many: f.many.checked }); sheet.close(); }); };
   };
+  $('#duelInvite').onclick = () => {
+    const c = chats.get(open), others = c.members.filter(m => m.id !== me); if (!c.group) { location.href = `/duels/?with=${c.other}`; return; }
+    dialog('Who do you want to duel?', others.map(m => `<a class="pop-item" href="/duels/?with=${m.id}"><span>${esc(who(m.id).name)}</span></a>`).join(''));
+  };
+  $('#bossInvite').onclick = () => { location.href = `/bosses/?chat=${open}`; };
   $('#focusInvite').onclick = () => { dialog('Study together', `<p class="muted">Everyone here can join the same countdown. Your timer starts when you pick a length.</p><div class="chips" style="margin-top:16px">${[15, 25, 50, 90].map(n => `<button type="button" class="chip" data-min="${n}">${n} minutes</button>`).join('')}</div>`); sheet.querySelector('.chips').onclick = e => { const n = +e.target.dataset?.min; if (!n) return; sheet.close(); if (live({ t: 'study', chat: open, minutes: n })) startFocus(Date.now() + n * 60000, n); }; };
   function startFocus(ends, minutes) { const s = Focus.get(); if (s?.ends && s.phase === 'work' && !confirm('Your focus timer is already running. Replace it?')) return; Focus.set({ phase: 'work', total: minutes * 60, left: minutes * 60, ends, round: 1, work: minutes, rest: 5, subject: chats.get(open)?.group ? chats.get(open).name.slice(0, 100) : '', plan: '' }); showToast('Timer started. It follows you in the top bar.', 'success'); }
   setInterval(() => $$('.study-card').forEach(el => { const left = Math.round((el.dataset.ends - Date.now()) / 1000); if (left > 0) $('b', el).textContent = Focus.clock(left); else if (!el.classList.contains('over')) { el.classList.add('over'); $('b', el).textContent = 'Finished'; $('button', el).hidden = true; } }), 500);
