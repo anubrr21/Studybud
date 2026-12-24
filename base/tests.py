@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import datetime, timedelta
+import uuid
 from unittest import mock
 
 import requests
@@ -14,7 +15,7 @@ from django.utils import timezone
 import tempfile
 
 from base import messaging, nudges, push, study
-from base.models import (Chat, ChatMessage, ChatParticipant, FlashDeck, Flashcard, Message, Nudge, Room, StudyPlan,
+from base.models import (Chat, ChatMessage, ChatParticipant, Device, FlashDeck, Flashcard, Message, Nudge, Room, StudyPlan,
                          StudySession, Topic, User)
 
 
@@ -462,6 +463,10 @@ class PushTests(Base):
         messaging.send(self.me, chat.id, 'Off')
         User.objects.filter(id=self.pal.id).update(push_prefs={})
         with mock.patch('base.push.presence.focusing', mock.AsyncMock(return_value={self.pal.id: 1})):
+            messaging.send(self.me, chat.id, 'Still arrives')
+            count += 1
+            self.assertEqual(len(self.sent()), count)
+            User.objects.filter(id=self.pal.id).update(push_prefs={'quiet': True})
             messaging.send(self.me, chat.id, 'Busy')
         ChatParticipant.objects.update_or_create(chat=chat, user=self.pal, defaults={'muted': True})
         messaging.send(self.me, chat.id, 'Muted')
@@ -478,6 +483,36 @@ class PushTests(Base):
         User.objects.filter(id=self.me.id).update(push_on=False)
         self.assertEqual(self.client.post('/api/push/test/').status_code, 200)
         self.assertTrue(User.objects.get(id=self.me.id).push_on)
+
+    def test_messages_go_straight_to_known_devices(self):
+        phone, laptop = str(uuid.uuid4()), str(uuid.uuid4())
+        chat = Chat.objects.create()
+        chat.participants.add(self.me, self.pal)
+        theirs = self.client_class()
+        theirs.force_login(self.pal)
+        for device in (phone, laptop):
+            self.assertFalse(theirs.post('/api/push/on/', {'device': device}).json()['renew'])
+        messaging.send(self.me, chat.id, 'Hi')
+        self.assertEqual(set(self.sent()[-1]['include_subscription_ids']), {phone, laptop})
+        self.assertNotIn('include_aliases', self.sent()[-1])
+        self.post.return_value.json.return_value = {'id': 'abc', 'errors': {'invalid_player_ids': [phone]}}
+        messaging.send(self.me, chat.id, 'Hi again')
+        self.assertTrue(theirs.post('/api/push/on/', {'device': phone}).json()['renew'])
+        self.post.return_value.json.return_value = {'id': 'abc'}
+        messaging.send(self.me, chat.id, 'Third')
+        self.assertEqual(self.sent()[-1]['include_subscription_ids'], [laptop])
+        theirs.get('/logout/')
+        self.assertFalse(Device.objects.filter(push_id=laptop).exists())
+        self.assertEqual(theirs.post('/api/push/on/', {'device': 'nope'}).status_code, 302)
+        self.assertEqual(self.client.post('/api/push/on/', {'device': 'nope'}).status_code, 400)
+
+    def test_a_phone_belongs_to_whoever_is_logged_in(self):
+        phone = str(uuid.uuid4())
+        theirs = self.client_class()
+        theirs.force_login(self.pal)
+        theirs.post('/api/push/on/', {'device': phone})
+        self.client.post('/api/push/on/', {'device': phone})
+        self.assertEqual(Device.objects.get(push_id=phone).user, self.me)
 
     def test_a_broken_sender_never_breaks_a_message(self):
         chat = Chat.objects.create()

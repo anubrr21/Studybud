@@ -889,7 +889,7 @@ button, a, label, summary { touch-action: manipulation; }
 .install-sheet img { width: 76px; height: 76px; } .install-sheet h2 { font-size: 2.1rem; line-height: 1.2; } .install-sheet p { margin-top: 5px; color: var(--muted); }
 .install-sheet ol, .install-row { grid-column: 1 / -1; } .install-sheet ol { display: grid; gap: 7px; padding: 14px 16px 14px 36px; border-radius: 15px; background: var(--raised); }
 .install-row { display: flex; gap: 10px; } .install-row .btn { flex: 1; justify-content: center; }
-.asking-install #onesignal-slidedown-container { display: none !important; }
+:is(.asking-install, .in-app) #onesignal-slidedown-container { display: none !important; }
 @keyframes sheet-up { from { transform: translateY(110%); } }
 @media (max-width: 900px) { .install-sheet { left: 12px; right: 12px; width: auto; bottom: calc(12px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { .install-sheet { animation: none; } }

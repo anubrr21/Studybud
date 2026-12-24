@@ -20,7 +20,7 @@ LOGIN_URL = '/login/'
 LOGGING = {
     'version': 1, 'disable_existing_loggers': False,
     'handlers': {'console': {'class': 'logging.StreamHandler'}},
-    'loggers': {'base': {'handlers': ['console'], 'level': 'INFO'}},
+    'loggers': {'base': {'handlers': ['console'], 'level': 'INFO', 'propagate': False}},
 }
 SESSION_COOKIE_AGE = 60 * 24 * 3600
 PASSWORD_RESET_TIMEOUT = 24 * 3600

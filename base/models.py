@@ -473,3 +473,13 @@ class Nudge(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['user', 'key'], name='one_nudge_per_key')]
         indexes = [models.Index(fields=['user', 'send_at'])]
+
+
+class Device(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='devices')
+    push_id = models.UUIDField(unique=True)
+    stale = models.BooleanField(default=False)
+    seen = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-seen']

@@ -13,7 +13,7 @@
     <h2>What you want to hear about</h2>
     {% for key, label, hint, on in choices %}<label class="switch"><span>{{ label }}<small>{{ hint }}</small></span><input type="checkbox" data-kind="{{ key }}" {% if on %}checked{% endif %}></label>{% endfor %}
   </section>
-  <p class="muted small">Messages about your streak, cards and week are limited to two a day. New messages stay quiet while your focus timer is running.</p>
+  <p class="muted small">Messages about your streak, cards and week are limited to two a day.</p>
 </main>
 {% endblock %}
 {% block scripts %}
@@ -35,11 +35,11 @@
       const draw = () => Notification.permission === 'denied' ? say('Blocked. Allow notifications for StudyBuddy in your browser or phone settings, then reload this page.')
         : sub.optedIn ? say('Notifications are on.', false, true) : say('Notifications are off.', true);
       sub.addEventListener('change', draw);
-      on.onclick = async () => { on.disabled = true; try { await sub.optIn(); } finally { on.disabled = false; draw(); } };
-      off.onclick = async () => { await sub.optOut(); draw(); };
+      on.onclick = async () => { on.disabled = true; store.set('sb-push-off', null); try { await sub.optIn(); } finally { on.disabled = false; draw(); } };
+      off.onclick = async () => { store.set('sb-push-off', 1); store.set('sb-device', null); await sub.optOut(); await post('{% url "push-off" %}').catch(() => {}); draw(); };
       trial.onclick = async () => {
         trial.disabled = true;
-        try { await post('{% url "push-try" %}'); showToast('On its way. It can take a few seconds.', 'success'); } catch (e) { showToast(e.why || 'That did not work. Check your connection.', 'error'); } finally { trial.disabled = false; }
+        try { try { await post('{% url "push-try" %}'); } catch (e) { if (e.message !== '502') throw e; showToast('Reconnecting this device. This takes a few seconds.'); await repairDevice(); await post('{% url "push-try" %}'); } showToast('On its way. It can take a few seconds.', 'success'); } catch (e) { showToast(e.why || 'That did not work. Check your connection.', 'error'); } finally { trial.disabled = false; }
       };
       draw();
     });

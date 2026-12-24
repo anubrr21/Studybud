@@ -25,6 +25,7 @@ from datetime import datetime,timedelta
 from .models import StudyPlan, StudyResource, StudySession
 from . import study
 from . import nudges, push
+from .push_views import forget_device
 from django.urls import reverse
 from django.db import models
 import calendar
@@ -82,6 +83,7 @@ def loginPage(request):
     return render(request, 'base/login_register.html', {'page': page})
 
 def logoutUser(request):
+     forget_device(request)
      logout(request)
      return redirect('home')
 

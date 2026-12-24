@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
 from . import presence
-from .models import Nudge, User
+from .models import Device, Nudge, User
 
 APP_ID = '9a9d316f-aaeb-4eca-95ee-c70a32e1b3d1'
 API = 'https://api.onesignal.com/notifications'
@@ -23,7 +23,10 @@ CHOICES = [
     ('plans', 'Study plans', 'Before a planned session starts'),
     ('habits', 'Streaks and flashcards', 'When a streak is about to end or cards are due'),
     ('weekly', 'Weekly goal and recap', 'Friday and Sunday evenings'),
+    ('quiet', 'Stay quiet while I focus', 'Hold back messages and alerts while your focus timer is running'),
 ]
+OFF_AT_FIRST = {'quiet'}
+PER_PERSON = 5
 log = logging.getLogger(__name__)
 running = set()
 
@@ -36,16 +39,42 @@ def push_id(user_id):
     return salted_hmac('studybuddy.push', str(user_id)).hexdigest()[:40]
 
 
+def chosen(user, kind):
+    return user.push_prefs.get(kind, kind not in OFF_AT_FIRST)
+
+
 def wants(user, kind):
-    return bool(user.push_on and user.push_prefs.get(kind, True))
+    return bool(user.push_on and chosen(user, kind))
 
 
-def post(user_ids, title, body, url, topic='', at=None, once=None):
+def targets(user_ids):
+    found = {}
+    for user_id, device in Device.objects.filter(user_id__in=user_ids).values_list('user_id', 'push_id'):
+        found.setdefault(user_id, []).append(str(device))
+    known = [d for devices in found.values() for d in devices[:PER_PERSON]]
+    unknown = [push_id(u) for u in user_ids if u not in found]
+    return ([{'include_subscription_ids': known}] if known else []) + (
+        [{'include_aliases': {'external_id': unknown}}] if unknown else [])
+
+
+def mark_stale(devices):
+    Device.objects.filter(push_id__in=devices).update(stale=True)
+
+
+def direct(user_id, *args, **kwargs):
+    sent = ''
+    for to in targets([user_id]):
+        sent, dead = post(to, *args, **kwargs)
+        if dead:
+            mark_stale(dead)
+    return sent
+
+
+def post(to, title, body, url, topic='', at=None, once=None):
     icon = settings.SITE_URL + static('images/app/icon-192.png')
     data = {
         'app_id': APP_ID, 'target_channel': 'push',
-        'include_aliases': {'external_id': [push_id(u) for u in user_ids]},
-        'headings': {'en': title}, 'contents': {'en': body}, 'url': settings.SITE_URL + url,
+        **to, 'headings': {'en': title}, 'contents': {'en': body}, 'url': settings.SITE_URL + url,
         'chrome_web_icon': icon, 'firefox_icon': icon,
         'chrome_web_badge': settings.SITE_URL + static('images/app/badge-96.png'),
         'ttl': 4 * 3600 if at else 24 * 3600, 'priority': 10,
@@ -58,13 +87,19 @@ def post(user_ids, title, body, url, topic='', at=None, once=None):
         data['idempotency_key'] = once
     try:
         reply = requests.post(API, timeout=6, headers={'Authorization': f'Key {key()}'}, json=data)
-        sent = reply.json().get('id') if reply.ok else ''
-        if not sent or reply.json().get('errors'):
+        answer = reply.json()
+        sent, errors = (answer.get('id') or '') if reply.ok else '', answer.get('errors')
+        if not sent or errors:
             log.warning('Push not sent to everyone: %s %s', reply.status_code, reply.text[:300])
-        return sent or ''
+        dead = []
+        if reply.ok and not sent:
+            dead = to.get('include_subscription_ids', [])
+        elif isinstance(errors, dict):
+            dead = [d for d in to.get('include_subscription_ids', []) if d in (errors.get('invalid_player_ids') or [])]
+        return sent, dead
     except (requests.RequestException, ValueError) as e:
         log.warning('Push failed: %s', type(e).__name__)
-        return ''
+        return '', []
 
 
 def cancel(message_id):
@@ -87,24 +122,27 @@ async def _start(work, wait):
 
 async def _send(batches):
     for batch in batches:
-        await sync_to_async(post, thread_sensitive=False)(*batch)
+        _, dead = await sync_to_async(post, thread_sensitive=False)(*batch)
+        if dead:
+            await sync_to_async(mark_stale)(dead)
 
 
 def notify(user_ids, kind, title, body, url, topic='', hidden='', once='', wait=True):
-    if not key():
+    asked = set(user_ids)
+    if not asked or not key():
         return 0
     try:
-        busy = set(async_to_sync(presence.focusing)())
-        asked = set(user_ids)
+        focusing = set(async_to_sync(presence.focusing)())
         ready = list(User.objects.filter(id__in=asked, push_on=True))
+        busy = {u.id for u in ready if u.id in focusing and wants(u, 'quiet')}
         people = [u for u in ready if u.id not in busy and wants(u, kind)]
         if once:
             people = [u for u in people if Nudge.objects.get_or_create(
                 user=u, key=once, defaults={'send_at': timezone.now(), 'title': title[:200]})[1]]
-        log.info('Push %s: asked %s, ready %s, focusing %s, sending %s', kind, len(asked), len(ready), len(busy & asked), len(people))
+        log.info('Push %s: asked %s, ready %s, quiet %s, sending %s', kind, len(asked), len(ready), len(busy), len(people))
         shown = [u.id for u in people if not hidden or wants(u, 'preview')]
         secret = [u.id for u in people if u.id not in shown]
-        batches = [(ids, title, text[:180], url, topic) for ids, text in ((shown, body), (secret, hidden)) if ids]
+        batches = [(to, title, text[:180], url, topic) for ids, text in ((shown, body), (secret, hidden)) if ids for to in targets(ids)]
         if batches:
             async_to_sync(_start)(_send(batches), wait)
         return len(people)

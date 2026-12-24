@@ -97,10 +97,8 @@
         const id = "{{ push_id|default:'' }}";
         if (!id) { if (OneSignal.User.externalId) await OneSignal.logout(); return; }
         OneSignal.Notifications.addEventListener('foregroundWillDisplay', e => { const at = e.notification.launchURL; if (!document.hidden && location.pathname.startsWith('/chat/') && at && new URL(at).pathname === location.pathname) e.preventDefault(); });
-        const sub = OneSignal.User.PushSubscription, tell = () => { if (sub.optedIn && !{{ push_ready|yesno:'true,false' }}) post('/api/push/on/').catch(() => {}); };
-        sub.addEventListener('change', tell); tell();
-        await OneSignal.login(id);
-        tell();
+        linkDevice(OneSignal);
+        await OneSignal.login(id).catch(() => {});
       });
       document.head.append(Object.assign(document.createElement('script'), { src: 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js', defer: true }));
     }

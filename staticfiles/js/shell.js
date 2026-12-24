@@ -34,6 +34,44 @@
     const go = $('[data-install-now]', sheet); if (go) go.onclick = install;
   };
   addEventListener('keydown', e => { if (e.key === 'Escape' && sheet) shut(true); });
+  const PUSH_LATER = 'sb-push-later';
+  const card = (title, text, extra, no, yes, act) => {
+    shut(); sheet = document.createElement('section');
+    sheet.className = 'install-sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-labelledby', 'pushTitle');
+    sheet.innerHTML = `<img src="/static/images/app/icon-192.png" width="76" height="76" alt=""><div><h2 id="pushTitle">${title}</h2><p>${text}</p></div>${extra}<div class="install-row"><button class="btn btn--quiet" data-later>${no}</button>${yes ? `<button class="btn btn--main" data-yes>${yes}</button>` : ''}</div>`;
+    root.classList.add('asking-install'); document.body.append(sheet);
+    $('[data-later]', sheet).onclick = () => { store.set(PUSH_LATER, Date.now() + 86400000); shut(); };
+    const go = $('[data-yes]', sheet); if (go) go.onclick = () => { shut(); act(); };
+  };
+  window.linkDevice = OneSignal => {
+    const sub = OneSignal.User.PushSubscription, tag = () => `${document.body.dataset.user}:${sub.id}`;
+    let busy = false;
+    const renew = async () => {
+      const worker = await navigator.serviceWorker.getRegistration('/push/');
+      await (await worker?.pushManager.getSubscription())?.unsubscribe();
+      await sub.optOut(); await sub.optIn();
+    };
+    const tell = async () => {
+      if (busy || !sub.optedIn || !sub.id || !sub.token) return;
+      const last = store.get('sb-device'); if (last?.tag === tag() && Date.now() - last.at < 600000) return;
+      busy = true;
+      try {
+        const d = await post('/api/push/on/', { device: sub.id });
+        if (d.renew) await renew(); else store.set('sb-device', { tag: tag(), at: Date.now() });
+      } catch { } finally { busy = false; }
+    };
+    window.repairDevice = async () => {
+      store.set('sb-device', null); await renew(); await new Promise(r => setTimeout(r, 2500)); await tell();
+    };
+    sub.addEventListener('change', () => setTimeout(tell, 300)); tell();
+    setTimeout(async () => {
+      if (sub.optedIn) { if (!sub.id || !sub.token) await sub.optIn().catch(() => {}); return tell(); }
+      if (!inApp || sheet || store.get('sb-push-off') || store.get(PUSH_LATER) > Date.now() || !('Notification' in window) || /^\/(chat|notifications\/settings)\//.test(location.pathname)) return;
+      if (Notification.permission === 'denied') card('Your notifications are blocked', 'You are missing messages from friends.', `<ol>${device === 'ios' ? '<li>Open <b>Settings</b>, then <b>Notifications</b>.</li><li>Choose <b>StudyBuddy</b>.</li>' : '<li>Hold the StudyBuddy icon and tap <b>App info</b>.</li><li>Tap <b>Notifications</b>.</li>'}<li>Turn them on, then open the app again.</li></ol>`, 'Got it');
+      else card('Don’t miss a message', 'Hear from friends, rooms and your study plan, even when the app is closed.', '', 'Not now', 'Turn on', () => sub.optIn().catch(() => {}));
+    }, 5000);
+  };
+  if (!signedIn) store.set('sb-device', null);
   const settle = $('#arrival') ? 4200 : 1500;
   if (device !== 'desktop') setTimeout(invite, settle + (device === 'ios' ? 0 : 4000));
   const buttons = $$('[data-install]'), show = () => buttons.forEach(b => { b.hidden = !offer; });

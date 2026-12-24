@@ -156,7 +156,7 @@ def _refresh(user, now):
             'title': w['title'], 'body': w['body'], 'send_at': w['at']})
         if not new:
             continue
-        row.push_id = push.post([user.id], w['title'], w['body'], w['url'], topic=w['key'].split(':')[0],
+        row.push_id = push.direct(user.id, w['title'], w['body'], w['url'], topic=w['key'].split(':')[0],
                                 at=w['at'], once=str(uuid.uuid5(uuid.NAMESPACE_URL, f'studybuddy-nudge-{row.id}')))
         if row.push_id:
             row.save(update_fields=['push_id'])

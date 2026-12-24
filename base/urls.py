@@ -11,6 +11,7 @@ urlpatterns = [
     path('join/<str:token>/', chat_views.join_group, name='join-group'),
     path('notifications/settings/', push_views.settings_page, name='push-settings'),
     path('api/push/on/', push_views.subscribed, name='push-on'),
+    path('api/push/off/', push_views.unsubscribed, name='push-off'),
     path('api/push/choose/', push_views.choose, name='push-choose'),
     path('api/push/test/', push_views.try_one, name='push-try'),
     path('api/nudges/', push_views.daily, name='nudges'),
