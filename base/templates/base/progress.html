@@ -1,0 +1,10 @@
+{% extends 'main.html' %}
+{% block title %}Progress report{% endblock %}
+{% block content %}
+<main class="container" id="progressPage" data-key="{{ key }}">
+  <div class="page-head"><div><h1>Progress report</h1><p>Any stretch of time, from today to everything. Send it to a friend or keep it as a PDF.</p></div>
+    <div class="row wrap"><a class="btn btn--main" id="pgPdf" href="{% url 'progress-pdf' %}">{% include 'i.html' with n='down' %}Download PDF</a><button class="btn btn--quiet" type="button" id="pgShare">{% include 'i.html' with n='send' %}Share in a chat</button></div></div>
+  <div id="pgPick"></div>
+  <div id="pgOut" aria-live="polite"></div>
+</main>
+{% endblock %}

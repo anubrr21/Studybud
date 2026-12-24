@@ -6,7 +6,7 @@
   <section class="level-band">
     <div class="big-num" data-count="{{ level.level }}">{{ level.level }}</div>
     <div><h2>{{ level.name }}</h2><div class="meter"><i style="--v:{{ level.percent }}"></i></div><p class="muted num">{{ level.xp }} XP. {{ level.to_next }} more for level {{ level.level|add:1 }}.</p></div>
-    <a class="btn btn--main" href="{% url 'focus' %}">{% include 'i.html' with n='play' %}Earn some</a>
+    <div class="row wrap"><a class="btn btn--main" href="{% url 'progress' %}">{% include 'i.html' with n='chart' %}Progress report</a><button class="btn btn--quiet" type="button" onclick="Progress.share({ period: 'week' })">{% include 'i.html' with n='send' %}Share in a chat</button></div>
   </section>
   <dl class="numbers">
     <div><dt>This week</dt><dd><span data-count="{{ this_week }}">{{ this_week }}</span> <small>min{% if week_change > 0 %}, {{ week_change }} more than last week{% elif last_week %}, last week was {{ last_week }}{% endif %}</small></dd></div>

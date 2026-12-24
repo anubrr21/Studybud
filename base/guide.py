@@ -69,7 +69,12 @@ FEATURES = [
       'Your numbers, drawn: minutes, streak, level, weekly goal, the hours you study best, your subjects and your badges.',
       ['Open Insights from the menu.', 'Tap “Change goal” to set how many hours you want each week.', 'Read “What stands out” for patterns in how you work.'],
       ['“Save week as a picture” makes an image you can share.', 'Badges are at the bottom, with how close you are to each one.'],
-      'insights stats statistics progress chart graph report analytics streak level xp points badge badges goal weekly target hours leaderboard achievement achievements', '.goal', 'All your numbers, with a goal for the week. Set your own target here and watch the window fill up.', True),
+      'insights stats statistics chart graph analytics streak level xp points badge badges goal weekly target hours leaderboard achievement achievements', '.goal', 'All your numbers, with a goal for the week. Set your own target here and watch the window fill up.', True),
+    f('progress', 'Progress report', 'chart', '/progress/', 'study',
+      'Your study time, subjects, flashcards, plans and wins for any stretch: today, 7 days, 30 days, 2 to 12 months, all time or days you pick. Download it as a PDF or send it straight into a chat.',
+      ['Open Progress report from your picture in the header, or from Insights.', 'Pick a period. “Months” has a slider from 2 to 12.', 'Tap “Download PDF” to keep it, or “Share in a chat” to send it.', 'When sharing, choose the people, switch off anything you’d rather keep private, and press Send.'],
+      ['Inside a chat, tap the plus and choose “My progress”.', 'The PDF cover follows your theme, and each window on it is a day you studied.', 'People see the numbers as they were when you sent them. Delete the message for everyone to take it back.'],
+      'progress report pdf download export share send friend daily weekly monthly yearly months total performance summary parents teacher print', '#pgPdf', 'Your whole story in numbers. Pick any stretch of time, keep it as a PDF, or send it to a friend in a chat.', True),
     f('exams', 'Exam Time Machine', 'clock', '/time-machine/', 'study',
       'Paste your syllabus and exam date. You get a plan for every day, and two futures: what happens at your present pace, and with 20 more minutes a day.',
       ['Write the subject and the exam day.', 'Paste the syllabus, one topic per line. Add a time if you like, such as “Kinematics 2h”.', 'Press “Build my plan”.', 'Focus on that subject and the topics fill up in order.'],
@@ -281,6 +286,7 @@ def tour():
     }
 
 ASKS = {
+    'progress': 'how do i share my progress|how to download progress report|can i send my progress to a friend|where is the pdf report|progress report kaise download kare|how do i make a report|can i export my data as pdf|what is in the progress report',
     'home': 'home page|my dashboard|main screen|what is on the home page',
     'menu': 'where is the menu|bottom bar|side bar|what are the buttons on the left',
     'search': 'where is search|find a person|find a room by name|look for a deck|search something|keyboard shortcut for search',

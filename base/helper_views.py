@@ -10,6 +10,7 @@ from .models import FlashDeck, Flashcard, HelperNote, StudyPlan
 from .study_views import MAX_CARDS
 
 PER_MINUTE = 20
+TIMERS = {'on': 'The focus timer is running.', 'held': 'The focus timer is paused.'}
 KEEP = 200
 
 
@@ -45,7 +46,12 @@ def ask(request):
         return bad('That’s a lot of questions at once. Give me a few seconds.', 429)
     earlier = list(mine.exclude(text='').order_by('-id')[:6])[::-1]
     last = next((n.extra for n in reversed(earlier) if not n.mine), None)
-    got = helper.answer(request.user, raw, page, last, [{'mine': n.mine, 'text': n.text} for n in earlier])
+    place, now = helper.PLACES.get(request.POST.get('place')), []
+    if place:
+        now.append(f'Theme on screen: {place}. {"Stays the same at every login." if request.POST.get("locked") == "1" else "Changes at every login."}')
+    if request.POST.get('timer') in TIMERS:
+        now.append(TIMERS[request.POST['timer']])
+    got = helper.answer(request.user, raw, page, last, [{'mine': n.mine, 'text': n.text} for n in earlier], now)
     text, outside = got.pop('text'), got.pop('outside', False)
     HelperNote.objects.create(user=request.user, mine=True, text=raw)
     row = HelperNote.objects.create(user=request.user, text=text, extra=got, outside=outside)

@@ -1,5 +1,5 @@
 from django.urls import path
-from . import app_views, helper_views, mind_views, play_views, push_views, views, world_views, study_views, chat_views
+from . import app_views, helper_views, report_views, mind_views, play_views, push_views, views, world_views, study_views, chat_views
 from django.contrib.auth import views as auth_views
 from django.views.generic.base import RedirectView
 
@@ -79,6 +79,11 @@ urlpatterns = [
     path('app/', app_views.get_app, name='get-app'),
     path('share/', app_views.share, name='share'),
     path('chat-file/<int:message_id>/', chat_views.chat_file, name='chat-file'),
+    path('progress/', report_views.progress, name='progress'),
+    path('progress/pdf/', report_views.pdf, name='progress-pdf'),
+    path('api/progress/', report_views.numbers, name='progress-numbers'),
+    path('api/progress/people/', report_views.people, name='progress-people'),
+    path('api/progress/share/', report_views.share, name='progress-share'),
     path('api/unread-chats-count/', chat_views.unread, name='unread-chats-count'),
     path('api/chats/search/', chat_views.search, name='search-chats'),
     path('api/chats/group/', chat_views.create_group, name='create-group'),

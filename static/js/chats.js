@@ -34,8 +34,8 @@
     const o = others(chats.get(m.chat)), read = o.length && o.every(p => p.read >= m.id), got = o.length && o.every(p => p.got >= m.id);
     return `<span class="ticks ${read ? 'read' : ''}" title="${read ? 'Read' : got ? 'Delivered' : 'Sent'}">${icon(got || read ? 'double' : 'sent')}</span>`;
   }
-  const kindIcon = { image: 'image', file: 'copy', voice: 'mic', poll: 'chart', study: 'timer' };
-  const plain = m => m.gone ? 'This message was deleted' : m.kind === 'poll' ? m.data.q : m.kind === 'voice' ? `Voice message, ${mmss(m.data.seconds || 0)}` : m.kind === 'image' ? m.body || 'Photo' : isVideo(m) ? m.body || 'Video' : m.kind === 'file' ? m.file?.name || 'File' : m.kind === 'study' ? `Study together, ${m.data.minutes} min` : m.body;
+  const kindIcon = { image: 'image', file: 'copy', voice: 'mic', poll: 'chart', study: 'timer', progress: 'star' };
+  const plain = m => m.gone ? 'This message was deleted' : m.kind === 'poll' ? m.data.q : m.kind === 'voice' ? `Voice message, ${mmss(m.data.seconds || 0)}` : m.kind === 'image' ? m.body || 'Photo' : isVideo(m) ? m.body || 'Video' : m.kind === 'file' ? m.file?.name || 'File' : m.kind === 'study' ? `Study together, ${m.data.minutes} min` : m.kind === 'progress' ? `Progress, ${m.data.label.toLowerCase()}` : m.body;
 
   function typingText(c) {
     const t = Object.entries(typing[c.id] || {}); if (!t.length) return '';
@@ -97,6 +97,7 @@
       return `<div class="poll"><b>${esc(m.data.q)}</b><small>${m.data.many ? 'Pick one or more' : 'Pick one'}</small>${m.data.options.map((o, i) => { const n = votes.filter(v => v.includes(i)).length; const names = Object.entries(m.data.votes).filter(([, v]) => v.includes(i)).map(([u]) => +u === me ? 'You' : who(u).name).join(', ');
         return `<button type="button" data-vote="${i}" aria-pressed="${my.includes(i)}" title="${esc(names)}"><span>${my.includes(i) ? icon('check') : '<i class="ring"></i>'}${esc(o)}<b class="num">${n}</b></span><span class="meter"><i style="--v:${voters ? n / voters * 100 : 0}"></i></span></button>`; }).join('')}<small>${voters ? `${voters} ${voters === 1 ? 'person' : 'people'} voted` : 'No votes yet'}</small></div>`;
     }
+    if (m.kind === 'progress') return Progress.card(m.data, { own: m.uid === me, name: who(m.uid).name }) + text;
     if (m.kind === 'study') return `<div class="study-card" data-ends="${m.data.ends}" data-minutes="${m.data.minutes}">${icon('timer')}<div><b class="num">${Focus.clock(m.data.minutes * 60)}</b><small>${m.data.minutes} minutes together</small></div><button type="button" class="btn btn--small" data-join>${m.uid === me ? 'Open timer' : 'Join'}</button></div>`;
     const big = /^(\p{Extended_Pictographic}|\uFE0F|\u200D|\p{Emoji_Modifier}|\s){1,12}$/u.test(m.body);
     return `<div class="text ${big ? 'big' : ''}">${richText(m.body)}</div>`;
@@ -332,6 +333,8 @@
   };
   $('#heistInvite').onclick = () => { location.href = `/heists/?chat=${open}`; };
   $('#bossInvite').onclick = () => { location.href = `/bosses/?chat=${open}`; };
+  $('#progressBtn').onclick = () => Progress.share({ chat: open, to: name(chats.get(open)) });
+  list.addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (!b) return; const m = msgs().find(x => x.id === +b.closest('[data-id]').dataset.id); if (!m) return; b.dataset.pg === 'back' ? Progress.share({ chat: open, to: name(chats.get(open)), period: m.data.key === 'custom' ? 'week' : m.data.key }) : Progress.show(m.data, who(m.uid).name); });
   $('#focusInvite').onclick = () => { dialog('Study together', `<p class="muted">Everyone here can join the same countdown. Your timer starts when you pick a length.</p><div class="chips" style="margin-top:16px">${[15, 25, 50, 90].map(n => `<button type="button" class="chip" data-min="${n}">${n} minutes</button>`).join('')}</div>`); sheet.querySelector('.chips').onclick = e => { const n = +e.target.dataset?.min; if (!n) return; sheet.close(); if (live({ t: 'study', chat: open, minutes: n })) startFocus(Date.now() + n * 60000, n); }; };
   function startFocus(ends, minutes) { const s = Focus.get(); if (s?.ends && s.phase === 'work' && !confirm('Your focus timer is already running. Replace it?')) return; Focus.set({ phase: 'work', total: minutes * 60, left: minutes * 60, ends, round: 1, work: minutes, rest: 5, subject: chats.get(open)?.group ? chats.get(open).name.slice(0, 100) : '', plan: '' }); showToast('Timer started. It follows you in the top bar.', 'success'); }
   setInterval(() => $$('.study-card').forEach(el => { const left = Math.round((el.dataset.ends - Date.now()) / 1000); if (left > 0) $('b', el).textContent = Focus.clock(left); else if (!el.classList.contains('over')) { el.classList.add('over'); $('b', el).textContent = 'Finished'; $('button', el).hidden = true; } }), 500);
@@ -371,7 +374,7 @@
   function openMenu(el, x, y) {
     const m = byId(el.dataset.id); if (!m || m.pending || m.gone || m.kind === 'system') return; const own = m.uid === me, c = chats.get(open);
     const act = (a, ic, label, cls = '') => `<button type="button" role="menuitem" class="pop-item ${cls}" data-act="${a}">${icon(ic)}${label}</button>`;
-    menu.innerHTML = `<div class="quick">${QUICK.map(r => `<button type="button" data-react="${r}" class="${m.react[r]?.includes(mine) ? 'on' : ''}" aria-label="React ${r}">${r}</button>`).join('')}<button type="button" data-act="all" aria-label="More reactions">${icon('plus')}</button></div><div class="menu-list">${act('reply', 'reply', 'Reply')}${m.kind === 'text' || m.body ? act('copy', 'copy', 'Copy') : ''}${['poll', 'study'].includes(m.kind) ? '' : act('forward', 'forward', 'Forward')}${act('star', 'star', m.star ? 'Remove star' : 'Star')}${act('pin', 'pin', m.pinned ? 'Unpin' : 'Pin')}${own && m.kind === 'text' ? act('edit', 'edit', 'Edit') : ''}${own ? act('info', 'info', c.group ? 'Read by' : 'Message info') : ''}${act('delete', 'trash', 'Delete', 'danger')}</div>`;
+    menu.innerHTML = `<div class="quick">${QUICK.map(r => `<button type="button" data-react="${r}" class="${m.react[r]?.includes(mine) ? 'on' : ''}" aria-label="React ${r}">${r}</button>`).join('')}<button type="button" data-act="all" aria-label="More reactions">${icon('plus')}</button></div><div class="menu-list">${act('reply', 'reply', 'Reply')}${m.kind === 'text' || m.body ? act('copy', 'copy', 'Copy') : ''}${['poll', 'study', 'progress'].includes(m.kind) ? '' : act('forward', 'forward', 'Forward')}${act('star', 'star', m.star ? 'Remove star' : 'Star')}${act('pin', 'pin', m.pinned ? 'Unpin' : 'Pin')}${own && m.kind === 'text' ? act('edit', 'edit', 'Edit') : ''}${own ? act('info', 'info', c.group ? 'Read by' : 'Message info') : ''}${act('delete', 'trash', 'Delete', 'danger')}</div>`;
     menu.dataset.id = m.id; menu.hidden = false; const w = menu.offsetWidth, h = menu.offsetHeight;
     menu.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px'; menu.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px'; $('button', menu).focus({ preventScroll: true });
   }

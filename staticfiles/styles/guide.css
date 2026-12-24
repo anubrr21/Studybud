@@ -40,6 +40,8 @@
 
 .hp-list { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 18px 18px 10px; display: flex; flex-direction: column; gap: 14px; background: var(--back); background-attachment: local; scrollbar-width: thin; }
 .hp-list > * { flex: none; }
+.hp-list, .hp-in textarea { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 28%, transparent) transparent; } .hp-in textarea { overflow-y: hidden; }
+.hp-progress { display: grid; gap: 10px; width: min(100%, 460px); } .hp-progress .pg-card { background: var(--surface); border: 1px solid var(--line); }
 .hp-list:focus-visible { outline-offset: -4px; }
 .hp-list > :first-child { margin-top: auto; }
 .helper .hp-list > .hp-start:first-child { margin-top: 0; }

@@ -119,6 +119,10 @@
     decks: c => div('rows', c.rows.map(r => `<a href="${safe(r.url)}">${icon('cards')}<span><b>${escapeHtml(r.title)}</b><small>${r.n} cards</small></span><em class="${r.due ? 'hot' : ''}">${r.due ? r.due + ' due' : 'clear'}</em></a>`).join('')),
     bosses: c => div('fights', c.rows.map(r => `<a href="${safe(r.url)}"><span class="hp-beast">${Buddy.monster(r.look)}</span><span><b>${escapeHtml(r.name)}</b><small>${r.hp} of ${r.max} health, ${r.left === 0 ? 'exam today' : r.left + (r.left === 1 ? ' day' : ' days') + ' left'}</small>${bar(r.percent)}</span></a>`).join('')),
     found: c => div('found', c.rows.map(r => `<a href="${safe(r.url)}"><b>${escapeHtml(r.front)}</b><p>${escapeHtml(r.back)}</p><small>${escapeHtml(r.from)}</small></a>`).join('')),
+    progress: c => {
+      const d = document.createElement('div'); d.className = 'hp-progress'; d.innerHTML = Progress.card(c.data, { big: 1 }) + `<div class="hp-links"><a class="hp-link" href="${Progress.pdf({ period: c.period })}">${icon('down')}<span>Download PDF</span></a><button class="hp-link" type="button">${icon('send')}<span>Share in a chat</span></button></div>`;
+      $('button', d).onclick = () => Progress.share({ period: c.period }); return d;
+    },
     themes: () => {
       const d = div('themes', Object.keys(PLACES).map(id => `<button type="button" data-place="${id}" data-theme="${id}" aria-pressed="${root.dataset.place === id}"><i></i>${id[0].toUpperCase() + id.slice(1)}</button>`).join(''));
       d.onclick = e => { const b = e.target.closest('[data-theme]'); if (!b) return; setPlace(b.dataset.theme, b); $$('[data-theme]', d).forEach(x => x.setAttribute('aria-pressed', x === b)); };
@@ -207,6 +211,10 @@
   }
   function carry(d, m) {
     if (!d) return;
+    if (Array.isArray(d)) return d.forEach(x => carry(x, m));
+    if (d.type === 'lock') { const s = $('#rotateSwitch'); s.checked = !d.on; s.dispatchEvent(new Event('change')); if (d.place && d.place !== root.dataset.place) setPlace(d.place, $('.hp-buddy', el)); return; }
+    if (d.type === 'pdf') { const a = Object.assign(document.createElement('a'), { href: Progress.pdf({ period: d.period }), download: '' }); document.body.append(a); a.click(); a.remove(); return; }
+    if (d.type === 'share') { const row = document.createElement('div'), go = () => Progress.share({ period: d.period, to: d.to }); row.className = 'hp-links'; row.innerHTML = `<button class="hp-link">${icon('send')}<span>Check and send</span></button>`; $('button', row).onclick = go; $('.hp-rest', m).prepend(row); setTimeout(go, 500); return; }
     if (d.type === 'timer') return timer(d, m);
     if (d.type === 'theme') { $$('[data-theme]', m).forEach(x => x.setAttribute('aria-pressed', x.dataset.theme === d.place)); return setPlace(d.place, $('.hp-buddy', el)); }
     if (d.type === 'motion') { root.classList.toggle('still', !d.on); store.set('sb-still', null); try { localStorage.setItem('sb-still', d.on ? '' : '1'); } catch { } $('#motionSwitch').checked = d.on; return; }
@@ -227,7 +235,7 @@
     down(); act('wiggle');
     const began = Date.now();
     try {
-      const d = await post('/api/helper/ask/', { text, page: location.pathname });
+      const clock = Focus.get(), d = await post('/api/helper/ask/', { text, page: location.pathname, place: root.dataset.place, locked: $('#rotateSwitch').checked ? 0 : 1, timer: clock?.ends > Date.now() ? 'on' : clock ? 'held' : '' });
       if (!isStill()) await wait(Math.max(0, 480 - (Date.now() - began)));
       dots.remove(); last = theirs(d); dress(d.mood); act(d.mood === 'happy' ? 'hop' : 'wiggle'); carry(d.do, last); if (aloud) hear(d.text, last);
     } catch (e) {
@@ -265,7 +273,7 @@
     const words = box.value.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 1); if (box.value.trim().length < 3 || !words.length) return more([]);
     more(asks.map(a => { const t = ' ' + a.toLowerCase(); let s = 0; for (const [i, w] of words.entries()) { if (t.includes(' ' + w)) s += w.length > 3 ? 2 : 1; else if (i < words.length - 1 || w.length > 3) s -= 1.5; } return [s, a]; }).filter(x => x[0] > 1.5).sort((a, b) => b[0] - a[0] || a[1].length - b[1].length).slice(0, 4).map(x => x[1]));
   }
-  function grow() { box.style.height = 'auto'; box.style.height = Math.min(130, box.scrollHeight) + 'px'; }
+  function grow() { box.style.height = 'auto'; box.style.height = Math.min(130, box.scrollHeight) + 'px'; box.style.overflowY = box.scrollHeight > 130 ? 'auto' : 'hidden'; }
 
   function wire() {
     const form = $('.hp-form', el);

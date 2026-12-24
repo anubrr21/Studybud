@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from . import push as pushes
 from .models import Chat, ChatMessage, ChatParticipant, User
+from .reports import spell
 
 PAGE = 50
 MAX_MEMBERS = 256
@@ -60,6 +61,8 @@ def summary(m):
         return 'Poll: ' + m.data.get('q', '')
     if m.message_type == 'study':
         return f"Study together, {m.data.get('minutes')} min"
+    if m.message_type == 'progress':
+        return f"Progress: {spell(m.data.get('minutes', 0))}, {m.data.get('label', '').lower()}"
     if (m.file_type or '').startswith('video/'):
         return m.content or 'Video'
     return {'image': 'Photo', 'file': m.file_name or 'File', 'voice': 'Voice message'}.get(m.message_type, m.content)
@@ -203,11 +206,15 @@ def study_together(user, chat_id, minutes):
     return send(user, chat_id, kind='study', data={'minutes': minutes, 'ends': ends}, wait=False)
 
 
+def send_progress(user, chat_id, card, words=''):
+    return send(user, chat_id, str(words or '')[:500], kind='progress', data=card, wait=False)
+
+
 def forward(user, message_id, chat_ids):
     m = reachable(user).filter(id=message_id, deleted_for_everyone=False).first()
     if not m:
         raise Refused('That message was deleted.')
-    if m.message_type in ('system', 'poll', 'study'):
+    if m.message_type in ('system', 'poll', 'study', 'progress'):
         raise Refused('That cannot be forwarded.')
     for chat_id in chat_ids[:5]:
         extra = {'file': m.file.name, 'file_name': m.file_name, 'file_size': m.file_size,

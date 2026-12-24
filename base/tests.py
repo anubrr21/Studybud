@@ -1408,3 +1408,126 @@ class TourTests(TestCase):
         for url in {s['url'].split('#')[0] for s in steps}:
             with self.subTest(url):
                 self.assertEqual(self.client.get(url).status_code, 200)
+
+class ProgressTests(TestCase):
+    def setUp(self):
+        self.user, self.pal, self.odd = (User.objects.create_user(username=n, email=f'{n}@example.com', password='x', email_verified=True) for n in ('asha', 'bela', 'chirag'))
+        self.client.force_login(self.user)
+        self.now = timezone.localtime().replace(hour=0, minute=5, second=0, microsecond=0)
+        for back, subject, minutes in ((0, 'Physics', 50), (3, 'Maths', 25), (10, 'Physics', 40), (75, 'History', 90)):
+            StudySession.objects.create(user=self.user, subject=subject, start_time=self.now - timedelta(days=back), duration=minutes)
+        StudySession.objects.create(user=self.odd, subject='Secret subject', start_time=self.now, duration=600)
+        self.chat = messaging.direct_chat(self.user, self.pal)
+
+    def send(self, **data):
+        return self.client.post('/api/progress/share/', {'period': 'week', 'to': f'c{self.chat.id}', **data})
+
+    def test_totals_by_period(self):
+        for key, minutes in (('day', 50), ('week', 75), ('month', 115), ('m2', 115), ('m3', 205), ('m12', 205), ('all', 205)):
+            with self.subTest(key):
+                d = self.client.get('/api/progress/', {'period': key}).json()
+                self.assertEqual(d['minutes'], minutes)
+                self.assertEqual(sum(b['minutes'] for b in d['trend']), minutes)
+                self.assertEqual(sum(s['minutes'] for s in d['subjects']), minutes)
+        self.assertEqual(self.client.get('/api/progress/', {'period': 'week'}).json()['before'], 0 + 40)
+
+    def test_a_day_adds_up_with_plans(self):
+        StudyPlan.objects.create(user=self.user, title='Essay', subject='English', start_date=self.now + timedelta(minutes=10), end_date=self.now + timedelta(minutes=100), estimated_hours=1.5, status='completed')
+        d = self.client.get('/api/progress/', {'period': 'day'}).json()
+        self.assertEqual(d['minutes'], 140)
+        self.assertEqual(sum(b['minutes'] for b in d['trend']), 140)
+
+    def test_chosen_days(self):
+        day = lambda n: (self.now - timedelta(days=n)).date().isoformat()
+        self.assertEqual(self.client.get('/api/progress/', {'period': 'custom', 'from': day(11), 'to': day(2)}).json()['minutes'], 65)
+        for bad in ({'period': 'custom'}, {'period': 'custom', 'from': 'x', 'to': 'y'}, {'period': 'custom', 'from': day(-5), 'to': day(-9)}, {'period': 'm99'}):
+            self.assertEqual(self.client.get('/api/progress/', bad).status_code, 400)
+            self.assertEqual(self.client.get('/progress/pdf/', bad).status_code, 400)
+
+    def test_needs_login(self):
+        for url in ('/progress/', '/progress/pdf/', '/api/progress/', '/api/progress/people/'):
+            self.assertEqual(Client().get(url).status_code, 302)
+
+    def test_pdf(self):
+        StudySession.objects.create(user=self.user, subject='\u092d\u094c\u0924\u093f\u0915\u0940 \U0001f600 \u20b9', start_time=self.now, duration=30)
+        for n in range(130):
+            StudySession.objects.create(user=self.user, subject=f'Subject {n} ' + 'long ' * 12, start_time=self.now - timedelta(days=n % 20), duration=1500 if n == 3 else 5)
+        for key, place in (('day', 'kites'), ('week', 'nowhere'), ('m5', 'train'), ('all', '')):
+            r = self.client.get('/progress/pdf/', {'period': key, 'place': place})
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.content.startswith(b'%PDF'))
+            self.assertIn('attachment', r['Content-Disposition'])
+        self.client.force_login(self.pal)
+        self.assertTrue(self.client.get('/progress/pdf/', {'period': 'all'}).content.startswith(b'%PDF'))
+
+    def test_share(self):
+        self.assertEqual(self.send(words='Look').status_code, 200)
+        m = ChatMessage.objects.get(message_type='progress')
+        self.assertEqual((m.data['minutes'], m.content), (75, 'Look'))
+        self.assertIn('subjects', m.data)
+        self.send(subjects='0', hours='0')
+        hidden = ChatMessage.objects.filter(message_type='progress').latest('id').data
+        self.assertFalse({'subjects', 'part', 'share'} & set(hidden))
+        self.assertNotIn('Physics', json.dumps(hidden))
+        self.assertEqual(self.send(period='custom', **{'from': self.now.date().isoformat(), 'to_day': self.now.date().isoformat()}).status_code, 200)
+
+    def test_share_limits(self):
+        theirs = messaging.direct_chat(self.pal, self.odd)
+        for to in ('', f'c{theirs.id}', f'u{self.odd.id}', f'u{self.user.id}', 'c999999', 'u999999', 'zzz', ','.join(f'c{n}' for n in range(1, 8))):
+            with self.subTest(to):
+                self.assertEqual(self.send(to=to).status_code, 400)
+        self.assertFalse(ChatMessage.objects.filter(message_type='progress').exists())
+        self.odd.followers.add(self.user)
+        self.assertEqual(self.send(to=f'u{self.odd.id}').status_code, 200)
+
+    def test_cannot_forge(self):
+        self.send(minutes='9999', level='99')
+        self.assertEqual(ChatMessage.objects.get(message_type='progress').data['minutes'], 75)
+
+    def test_no_forward(self):
+        self.send()
+        with self.assertRaises(messaging.Refused):
+            messaging.forward(self.user, ChatMessage.objects.get(message_type='progress').id, [self.chat.id])
+
+    def test_people(self):
+        rows = self.client.get('/api/progress/people/').json()['rows']
+        self.assertEqual([r['name'] for r in rows], ['bela'])
+
+
+class HelperActsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='doer', email='doer@example.com', password='x', email_verified=True)
+
+    def do(self, text):
+        return helper.answer(self.user, text).get('do')
+
+    def test_theme_lock(self):
+        for text in ('lock this theme', 'do you want to lock this theme for every login?', 'keep this theme always'):
+            self.assertEqual(self.do(text), {'type': 'lock', 'on': True, 'place': ''})
+        self.assertEqual(self.do('lock monsoon for every login')['place'], 'monsoon')
+        self.assertFalse(self.do('i want a new theme every login')['on'])
+
+    def test_two_things_at_once(self):
+        self.assertEqual([d['type'] for d in self.do('switch to library and start a 30 minute timer on physics')], ['theme', 'timer'])
+        r = helper.answer(self.user, 'plan maths tomorrow at 5pm for 1 hour and lock this theme')
+        self.assertEqual((r['do'][0]['type'], r['card']['kind']), ('lock', 'draft'))
+
+    def test_reports(self):
+        self.assertEqual(self.do('download my report for the last 3 months'), {'type': 'pdf', 'period': 'm3'})
+        self.assertEqual(self.do('pichle 3 mahine ki report download karo'), {'type': 'pdf', 'period': 'm3'})
+        self.assertEqual(self.do('share my weekly progress with bela'), {'type': 'share', 'period': 'week', 'to': 'bela'})
+
+    @override_settings(HELPER_KEY='k', HELPER_URL='https://one.example/x', HELPER_MODEL='m', HELPER_BACKUP_KEY='')
+    def test_outside_can_act(self):
+        self.user.helper_more = True
+        self.user.save()
+        def said(**got):
+            body = {'text': 'Done.', 'run': [], 'pages': [], 'ask': [], 'known': True, **got}
+            return mock.Mock(status_code=200, ok=True, json=lambda: {'choices': [{'message': {'content': json.dumps(body)}, 'finish_reason': 'stop'}]})
+        ask = 'the whole page looks much too bright for me when it gets late honestly'
+        with mock.patch('base.helper.requests.post', return_value=said(run=['switch to observatory', 'lock this theme'], ask=['Do you want to lock it?', 'Start a 25 minute timer'])):
+            r = helper.answer(self.user, ask)
+        self.assertEqual([d['type'] for d in r['do']], ['theme', 'lock'])
+        self.assertEqual(r['chips'], ['Start a 25 minute timer'])
+        with mock.patch('base.helper.requests.post', return_value=said(run=['delete my account'])):
+            self.assertFalse(helper.answer(self.user, ask).get('outside'))

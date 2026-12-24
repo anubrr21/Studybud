@@ -34,6 +34,7 @@ pyasn1_modules==0.4.2
 pycparser==3.0
 pyOpenSSL==25.3.0
 redis==7.2.0
+reportlab==5.0.1
 requests==2.32.5
 resend==2.23.0
 service-identity==24.2.0
@@ -43,6 +44,7 @@ Twisted==25.5.0
 txaio==25.12.2
 typing_extensions==4.15.0
 tzdata==2025.2
+uharfbuzz==0.57.0
 ujson==5.11.0
 urllib3==2.6.3
 vercel-blob==0.6.6

@@ -204,6 +204,7 @@ class ChatMessage(models.Model):
         ('voice', 'Voice'),
         ('poll', 'Poll'),
         ('study', 'Study together'),
+        ('progress', 'Progress'),
         ('system', 'System'),
     )
     
